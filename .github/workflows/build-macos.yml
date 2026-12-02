@@ -1,0 +1,40 @@
+# Fork-only: builds an unsigned Ghostty.app from this branch. Upstream's own
+# workflows need its private runners, so they are removed on this branch.
+name: Build macOS app
+
+on:
+  push:
+    branches: [kitty-parity]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the newest released Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain || true
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build
+        run: zig build -Doptimize=ReleaseFast
+
+      - name: Package
+        run: |
+          app="$(find macos/build -maxdepth 2 -name Ghostty.app | head -1)"
+          echo "built: $app"
+          ditto -c -k --keepParent "$app" Ghostty.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghostty
+          path: Ghostty.zip
