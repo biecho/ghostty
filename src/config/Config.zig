@@ -1098,6 +1098,17 @@ palette: Palette = .{},
 /// Available since: 1.3.0
 @"split-preserve-zoom": SplitPreserveZoom = .{},
 
+/// Whether to show an indicator in a surface while one of its key tables
+/// is active (see `activate_key_table`). The indicator names the active
+/// tables.
+///
+/// Set this to `false` if key tables are activated by a program rather
+/// than by hand, where the indicator carries no information. Pending key
+/// sequences are shown regardless.
+///
+/// This is currently only supported on macOS.
+@"key-table-indicator": bool = true,
+
 /// The foreground and background color for search matches. This only applies
 /// to non-focused search matches, also known as candidate matches.
 ///

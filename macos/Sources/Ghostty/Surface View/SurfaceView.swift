@@ -92,7 +92,7 @@ extension Ghostty {
 
                 // Show key state indicator for active key tables and/or pending key sequences
                 KeyStateIndicator(
-                    keyTables: surfaceView.keyTables,
+                    keyTables: ghostty.config.keyTableIndicator ? surfaceView.keyTables : [],
                     keySequence: surfaceView.keySequence
                 )
                 .zIndex(1)
