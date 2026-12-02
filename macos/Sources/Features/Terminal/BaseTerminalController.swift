@@ -837,11 +837,20 @@ class BaseTerminalController: NSWindowController,
 
     @objc private func ghosttySurfaceDragEndedNoTarget(_ notification: Notification) {
         guard let target = notification.object as? Ghostty.SurfaceView else { return }
-        guard let targetNode = surfaceTree.root?.node(view: target) else { return }
+        moveSplitToNewWindow(
+            target,
+            position: notification.userInfo?[Notification.Name.ghosttySurfaceDragEndedNoTargetPointKey] as? NSPoint)
+    }
+
+    /// Moves a split out of this window into a window of its own. With no
+    /// position the new window cascades.
+    @discardableResult
+    func moveSplitToNewWindow(_ target: Ghostty.SurfaceView, position: NSPoint? = nil) -> Bool {
+        guard let targetNode = surfaceTree.root?.node(view: target) else { return false }
 
         // If our tree isn't split, then we never create a new window, because
         // it is already a single split.
-        guard surfaceTree.isSplit else { return }
+        guard surfaceTree.isSplit else { return false }
 
         // If we are removing our focused surface then we move it. We need to
         // keep track of our old one so undo sends focus back to the right place.
@@ -867,9 +876,10 @@ class BaseTerminalController: NSWindowController,
         _ = TerminalController.newWindow(
             ghostty,
             tree: newTree,
-            position: notification.userInfo?[Notification.Name.ghosttySurfaceDragEndedNoTargetPointKey] as? NSPoint,
+            position: position,
             confirmUndo: false,
             inheritBackgroundOpacity: isBackgroundOpaque)
+        return true
     }
 
     // MARK: Local Events
