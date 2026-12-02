@@ -28,6 +28,12 @@ jobs:
       - name: Build
         run: zig build -Doptimize=ReleaseFast
 
+      # zig build hides xcodebuild's output; run it again for the messages.
+      - name: Show compiler errors
+        if: failure()
+        working-directory: macos
+        run: xcodebuild -target Ghostty -configuration ReleaseLocal 2>&1 | grep -E 'error:|error ' | sort -u | head -50
+
       - name: Package
         run: |
           app="$(find macos/build -maxdepth 2 -name Ghostty.app | head -1)"
