@@ -165,6 +165,15 @@ final class ScriptTerminal: NSObject {
             return nil
         }
 
+        // `focus t without activating` moves the focus within the window
+        // and leaves the frontmost application alone.
+        if command.evaluatedArguments?["activating"] as? Bool == false {
+            DispatchQueue.main.async {
+                Ghostty.moveFocus(to: surfaceView)
+            }
+            return nil
+        }
+
         controller.focusSurface(surfaceView)
         return nil
     }

@@ -202,6 +202,9 @@
 
     <command name="focus" code="GhstFcus" description="Focus a terminal, bringing its window to the front.">
       <direct-parameter type="specifier" description="The terminal to focus."/>
+      <parameter name="activating" code="GAct" type="boolean" optional="yes" description="Whether to bring Ghostty and the terminal's window to the front (default true). Without it, only the focus within the window moves.">
+        <cocoa key="activating"/>
+      </parameter>
     </command>
 
     <command name="close" code="GhstClos" description="Close a terminal.">
