@@ -198,6 +198,9 @@
       <parameter name="with configuration" code="GSpS" type="surface configuration" optional="yes" description="Base surface configuration for the new split terminal.">
         <cocoa key="configuration"/>
       </parameter>
+      <parameter name="zoomed" code="GSpZ" type="boolean" optional="yes" description="Whether the new split starts zoomed, covering the tab like an overlay (default false).">
+        <cocoa key="zoomed"/>
+      </parameter>
       <result type="terminal" description="The newly created terminal."/>
     </command>
 

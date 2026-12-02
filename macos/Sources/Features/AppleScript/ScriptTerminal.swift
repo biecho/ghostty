@@ -145,7 +145,8 @@ final class ScriptTerminal: NSObject {
         guard let newView = controller.newSplit(
             at: surfaceView,
             direction: direction,
-            baseConfig: baseConfig
+            baseConfig: baseConfig,
+            zoomed: command.evaluatedArguments?["zoomed"] as? Bool ?? false
         ) else {
             command.scriptErrorNumber = errAEEventFailed
             command.scriptErrorString = "Failed to create split."
