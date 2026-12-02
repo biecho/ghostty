@@ -134,6 +134,11 @@ pub const Message = union(enum) {
     /// The terminal has reported a change in the working directory.
     pwd_change: WriteReq,
 
+    /// The program set or cleared a user variable (OSC 1337 SetUserVar).
+    /// The payload is the variable's name.
+    user_var_set: WriteReq,
+    user_var_unset: WriteReq,
+
     /// The terminal encountered a bell character.
     ring_bell,
 

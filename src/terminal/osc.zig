@@ -178,6 +178,14 @@ pub const Command = union(Key) {
     /// terminal supports the protocol. See `ProgramStatus`.
     program_status: ProgramStatus,
 
+    /// OSC 1337 SetUserVar. A program sets or clears a named variable on
+    /// the terminal it runs in.
+    set_user_var: struct {
+        name: [:0]const u8,
+        /// The value as sent, base64 encoded. Empty clears the variable.
+        value: [:0]const u8,
+    },
+
     pub const SemanticPrompt = parsers.semantic_prompt.Command;
     pub const HierarchicalContext = parsers.hierarchical_context.Command;
 
@@ -222,6 +230,7 @@ pub const Command = union(Key) {
             "kitty_desktop_notification",
             "unknown",
             "program_status",
+            "set_user_var",
         },
     );
 
@@ -556,6 +565,7 @@ pub const Parser = struct {
             .hierarchical_context,
             .unknown,
             .program_status,
+            .set_user_var,
             => {},
         }
 

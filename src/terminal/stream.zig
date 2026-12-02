@@ -138,6 +138,7 @@ pub const Action = union(Key) {
     xt_checksum_extension: XtChecksumExtension,
     program_status: ProgramStatus,
     soft_reset,
+    set_user_var: SetUserVar,
 
     pub const Key = lib.Enum(
         lib.target,
@@ -246,6 +247,7 @@ pub const Action = union(Key) {
             "xt_checksum_extension",
             "program_status",
             "soft_reset",
+            "set_user_var",
         },
     );
 
@@ -445,6 +447,24 @@ pub const Action = union(Key) {
             return .{
                 .title = .init(self.title),
                 .body = .init(self.body),
+            };
+        }
+    };
+
+    pub const SetUserVar = struct {
+        name: []const u8,
+        /// Base64 encoded, as sent. Empty clears the variable.
+        value: []const u8,
+
+        pub const C = extern struct {
+            name: lib.String,
+            value: lib.String,
+        };
+
+        pub fn cval(self: SetUserVar) SetUserVar.C {
+            return .{
+                .name = .init(self.name),
+                .value = .init(self.value),
             };
         }
     };
@@ -2947,6 +2967,13 @@ pub fn Stream(comptime H: type) type {
 
                 .program_status => |v| {
                     self.handler.vt(.program_status, v);
+                },
+
+                .set_user_var => |v| {
+                    self.handler.vt(.set_user_var, .{
+                        .name = v.name,
+                        .value = v.value,
+                    });
                 },
 
                 .unknown => |v| {

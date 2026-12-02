@@ -140,10 +140,6 @@ pub const Action = union(Key) {
     /// Jump to a specific split.
     goto_split: GotoSplit,
 
-    /// Swap the split with the split in the given direction. Focus stays
-    /// on the split that moved.
-    swap_split: GotoSplit,
-
     /// Jump to next/previous window.
     goto_window: GotoWindow,
 
@@ -367,6 +363,10 @@ pub const Action = union(Key) {
     /// and apprts may ignore it, for example if the surface is in a
     /// split or the window is fullscreen.
     resize_window: ResizeWindow,
+
+    /// Swap the split with the split in the given direction. Focus stays
+    /// on the split that moved.
+    swap_split: GotoSplit,
 
     /// Sync with: ghostty_action_tag_e
     pub const Key = enum(c_int) {

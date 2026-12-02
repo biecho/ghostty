@@ -379,6 +379,7 @@ pub const StreamHandler = struct {
             .apc_put => self.apc.feed(self.alloc, value),
             .apc_put_slice => self.apc.feedSlice(self.alloc, value.bytes),
             .kitty_clipboard => try self.kittyClipboard(value),
+            .set_user_var => self.setUserVar(value.name, value.value),
 
             // Unimplemented
             .title_push,
@@ -1506,6 +1507,19 @@ pub const StreamHandler = struct {
         // We do this last so failures are still processed correctly
         // above.
         try self.terminal.semanticPrompt(cmd);
+    }
+
+    /// The surface only needs to know whether the variable is set: a set
+    /// variable activates the key table of the same name.
+    fn setUserVar(self: *StreamHandler, name: []const u8, value: []const u8) void {
+        const req = apprt.surface.Message.WriteReq.init(self.alloc, name) catch |err| {
+            log.warn("error allocating user var message err={}", .{err});
+            return;
+        };
+        self.surfaceMessageWriter(if (value.len > 0)
+            .{ .user_var_set = req }
+        else
+            .{ .user_var_unset = req });
     }
 
     fn reportPwd(self: *StreamHandler, url: []const u8) !void {

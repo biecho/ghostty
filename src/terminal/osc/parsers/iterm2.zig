@@ -155,6 +155,32 @@ pub fn parse(parser: *Parser, _: ?u8) ?*Command {
             return &parser.command;
         },
 
+        .SetUserVar => {
+            // SetUserVar=name=base64(value). Without a value, or with an
+            // empty one, the variable is cleared.
+            const arg = value_ orelse {
+                parser.command = .invalid;
+                return null;
+            };
+            const name: [:0]u8, const value: [:0]const u8 = nv: {
+                const index = std.mem.indexOfScalar(u8, arg, '=') orelse
+                    break :nv .{ arg, "" };
+                arg[index] = 0;
+                break :nv .{ arg[0..index :0], arg[index + 1 .. arg.len :0] };
+            };
+            if (name.len == 0) {
+                parser.command = .invalid;
+                return null;
+            }
+            parser.command = .{
+                .set_user_var = .{
+                    .name = name,
+                    .value = value,
+                },
+            };
+            return &parser.command;
+        },
+
         .AddAnnotation,
         .AddHiddenAnnotation,
         .Block,
@@ -185,7 +211,6 @@ pub fn parse(parser: *Parser, _: ?u8) ?*Command {
         .SetKeyLabel,
         .SetMark,
         .SetProfile,
-        .SetUserVar,
         .ShellIntegrationVersion,
         .StealFocus,
         .UnicodeVersion,
@@ -433,4 +458,32 @@ test "OSC: 1337: test CurrentDir with non-empty value" {
     const cmd = p.end('\x1b').?.*;
     try testing.expect(cmd == .report_pwd);
     try testing.expectEqualStrings("abc123", cmd.report_pwd.value);
+}
+
+test "OSC: 1337: SetUserVar sets and clears" {
+    const testing = std.testing;
+
+    var p: Parser = .init(testing.allocator);
+    defer p.deinit();
+
+    p.nextSlice("1337;SetUserVar=IS_NVIM=MQo");
+    {
+        const cmd = p.end('\x1b').?.*;
+        try testing.expect(cmd == .set_user_var);
+        try testing.expectEqualStrings("IS_NVIM", cmd.set_user_var.name);
+        try testing.expectEqualStrings("MQo", cmd.set_user_var.value);
+    }
+
+    p.reset();
+    p.nextSlice("1337;SetUserVar=IS_NVIM");
+    {
+        const cmd = p.end('\x1b').?.*;
+        try testing.expect(cmd == .set_user_var);
+        try testing.expectEqualStrings("IS_NVIM", cmd.set_user_var.name);
+        try testing.expectEqualStrings("", cmd.set_user_var.value);
+    }
+
+    p.reset();
+    p.nextSlice("1337;SetUserVar==MQo");
+    try testing.expect(p.end('\x1b') == null);
 }

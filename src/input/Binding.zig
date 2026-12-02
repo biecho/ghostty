@@ -550,6 +550,15 @@ pub const Action = union(enum) {
     /// Does nothing when no text is selected.
     write_selection_file: WriteScreen,
 
+    /// Write the output of the last command that printed anything into a
+    /// temporary file with the specified action.
+    ///
+    /// See `write_scrollback_file` for possible actions.
+    ///
+    /// This requires shell integration, which marks where each command's
+    /// output starts and ends. Does nothing if no command output is found.
+    write_command_output_file: WriteScreen,
+
     /// Open a new window.
     ///
     /// If the application isn't currently focused,
@@ -1426,6 +1435,7 @@ pub const Action = union(enum) {
             .write_scrollback_file,
             .write_screen_file,
             .write_selection_file,
+            .write_command_output_file,
             .close_surface,
             .close_tab,
             .close_window,

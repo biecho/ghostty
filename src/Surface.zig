@@ -1120,6 +1120,32 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
             },
         },
 
+        // A user variable drives the key table of the same name, if the
+        // configuration defines one. This is how a program takes keys for
+        // itself while it runs: `keybind = IS_NVIM/...` applies while the
+        // program has IS_NVIM set, including across SSH.
+        .user_var_set => |w| {
+            defer w.deinit();
+            _ = try self.performBindingAction(.{ .activate_key_table = w.slice() });
+        },
+
+        .user_var_unset => |w| {
+            defer w.deinit();
+            const set = self.config.keybind.tables.getPtr(w.slice()) orelse return;
+            const items = self.keyboard.table_stack.items;
+            for (items, 0..) |item, i| {
+                if (item.set != set) continue;
+
+                // Below another table we cannot remove it alone, since the
+                // apprt only knows the stack by push and pop.
+                _ = try self.performBindingAction(if (i == items.len - 1)
+                    .deactivate_key_table
+                else
+                    .deactivate_all_key_tables);
+                break;
+            }
+        },
+
         .pwd_change => |w| {
             defer w.deinit();
 
@@ -5447,6 +5473,11 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             v,
         ),
 
+        .write_command_output_file => |v| try self.writeScreenFile(
+            .output,
+            v,
+        ),
+
         .new_tab => return try self.rt_app.performAction(
             .{ .surface = self },
             .new_tab,
@@ -5848,6 +5879,7 @@ const WriteScreenLoc = enum {
     screen, // Full screen
     history, // History (scrollback)
     selection, // Selected text
+    output, // Output of the last command that printed anything
 };
 
 fn writeScreenFile(
@@ -5924,6 +5956,30 @@ fn writeScreenFile(
             },
 
             .selection => self.io.terminal.screens.active.selection,
+
+            .output => output: {
+                // Walk the prompts upwards from the bottom and take the
+                // first one whose command printed something.
+                var it = pages.promptIterator(.left_up, .{ .screen = .{} }, null);
+                while (it.next()) |prompt| {
+                    var hl = pages.highlightSemanticContent(
+                        prompt,
+                        .output,
+                    ) orelse continue;
+
+                    // Trim trailing whitespace, as Screen.selectOutput does.
+                    var cell_it = hl.end.cellIterator(.left_up, hl.start);
+                    while (cell_it.next()) |p| {
+                        hl.end = p;
+                        if (p.rowAndCell().cell.hasText()) break;
+                    }
+                    if (!hl.end.rowAndCell().cell.hasText()) continue;
+
+                    break :output terminal.Selection.init(hl.start, hl.end, false);
+                }
+
+                break :output null;
+            },
         };
 
         const sel = sel_ orelse {

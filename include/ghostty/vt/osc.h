@@ -155,6 +155,9 @@ typedef enum GHOSTTY_ENUM_TYPED {
    * instead (see GhosttyTerminalProgramStatus).
    */
   GHOSTTY_OSC_COMMAND_PROGRAM_STATUS = 28,
+
+  /** A program set or cleared a user variable (OSC 1337 SetUserVar). */
+  GHOSTTY_OSC_COMMAND_SET_USER_VAR = 29,
   GHOSTTY_OSC_COMMAND_TYPE_MAX_VALUE = GHOSTTY_ENUM_MAX_VALUE,
 } GhosttyOscCommandType;
 

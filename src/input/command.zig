@@ -749,6 +749,7 @@ fn actionCommands(action: Action.Key) []const Command {
         .scroll_page_lines,
         .adjust_selection,
         .jump_to_prompt,
+        .write_command_output_file,
         .write_scrollback_file,
         .goto_tab,
         .resize_split,
