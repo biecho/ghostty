@@ -368,6 +368,10 @@ pub const Action = union(Key) {
     /// on the split that moved.
     swap_split: GotoSplit,
 
+    /// A shell on another host reported its working directory, as a
+    /// `file://host/path` URL. The next `pwd` action supersedes it.
+    remote_pwd: Pwd,
+
     /// Sync with: ghostty_action_tag_e
     pub const Key = enum(c_int) {
         quit,
@@ -441,6 +445,7 @@ pub const Action = union(Key) {
         move_tab_to_new_window,
         resize_window,
         swap_split,
+        remote_pwd,
 
         test "ghostty.h Action.Key" {
             try lib.checkGhosttyHEnum(Key, "GHOSTTY_ACTION_");

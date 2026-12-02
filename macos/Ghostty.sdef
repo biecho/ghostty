@@ -96,6 +96,7 @@
         <cocoa key="titleOverride"/>
       </property>
       <property name="working directory" code="Gwdr" type="text" access="r" description="Current working directory for the terminal process."/>
+      <property name="remote working directory" code="Grwd" type="text" access="r" description="Working directory last reported by a shell on another host, as a file://host/path URL. Empty when a local shell has the terminal."/>
       <property name="pid" code="Gpid" type="integer" access="r" description="PID of the foreground process in this terminal."/>
       <property name="tty" code="Gtty" type="text" access="r" description="TTY device path for this terminal (e.g. /dev/ttys016)."/>
       <responds-to command="split">

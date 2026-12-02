@@ -1592,7 +1592,15 @@ pub const StreamHandler = struct {
             },
         };
         if (!host_valid) {
-            log.warn("OSC 7 host ({s}) must be local", .{host.bytes});
+            // Never a local directory, but the apprt can tell a script
+            // where the remote shell is, so that a new SSH session to the
+            // same host can start there.
+            log.info("OSC 7 host ({s}) is not local, reporting as remote", .{host.bytes});
+            if (apprt.surface.Message.WriteReq.init(self.alloc, url)) |req| {
+                self.surfaceMessageWriter(.{ .remote_pwd_change = req });
+            } else |err| {
+                log.warn("error notifying surface of remote pwd change err={}", .{err});
+            }
             return;
         }
 

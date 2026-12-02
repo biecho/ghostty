@@ -668,6 +668,13 @@ extension Ghostty {
             case GHOSTTY_ACTION_PWD:
                 pwdChanged(app, target: target, v: action.action.pwd)
 
+            case GHOSTTY_ACTION_REMOTE_PWD:
+                guard target.tag == GHOSTTY_TARGET_SURFACE,
+                      let surface = target.target.surface,
+                      let surfaceView = self.surfaceView(from: surface),
+                      let url = action.action.remote_pwd.pwd else { return false }
+                surfaceView.remotePwd = String(cString: url)
+
             case GHOSTTY_ACTION_OPEN_CONFIG:
                 openConfig(app)
 
@@ -1992,6 +1999,7 @@ extension Ghostty {
                 guard let surfaceView = self.surfaceView(from: surface) else { return }
                 guard let pwd = String(cString: v.pwd!, encoding: .utf8) else { return }
                 surfaceView.pwd = pwd
+                surfaceView.remotePwd = nil // a local shell has the terminal again
 
             default:
                 assertionFailure()

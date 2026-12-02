@@ -807,6 +807,7 @@ pub const Application = extern struct {
 
             // Unimplemented
             .swap_split,
+            .remote_pwd,
             .secure_input,
             .close_all_windows,
             .float_window,

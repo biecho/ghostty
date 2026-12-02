@@ -1162,6 +1162,19 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
             );
         },
 
+        .remote_pwd_change => |w| {
+            defer w.deinit();
+
+            const str = try self.alloc.dupeSentinel(u8, w.slice(), 0);
+            defer self.alloc.free(str);
+
+            _ = try self.rt_app.performAction(
+                .{ .surface = self },
+                .remote_pwd,
+                .{ .pwd = str },
+            );
+        },
+
         .close => self.close(),
 
         .child_exited => |v| self.childExited(v),
