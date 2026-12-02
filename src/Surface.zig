@@ -1126,7 +1126,22 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
         // program has IS_NVIM set, including across SSH.
         .user_var_set => |w| {
             defer w.deinit();
-            _ = try self.performBindingAction(.{ .activate_key_table = w.slice() });
+            const name = w.slice();
+
+            // A variable named like a goto_split or resize_split action
+            // performs it. This is how a program that takes the split keys
+            // for itself hands one back, for example nvim on another host
+            // leaving its outermost window. No other action is accepted:
+            // anything the terminal displays can send this.
+            if (input.Binding.Action.parse(name)) |action| switch (action) {
+                .goto_split, .resize_split => {
+                    _ = try self.performBindingAction(action);
+                    return;
+                },
+                else => {},
+            } else |_| {}
+
+            _ = try self.performBindingAction(.{ .activate_key_table = name });
         },
 
         .user_var_unset => |w| {
