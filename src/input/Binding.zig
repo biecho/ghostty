@@ -325,6 +325,16 @@ pub const Action = union(enum) {
     /// Send an `ESC` sequence.
     esc: []const u8,
 
+    /// Run a command with `/bin/sh -c`, detached from the terminal: it has
+    /// no terminal of its own and its output is discarded (anything it
+    /// writes to stderr is logged). The command inherits Ghostty's
+    /// environment, not the environment of the shell in the surface.
+    ///
+    /// For example, `run_command:open -a Calculator`.
+    ///
+    /// This is not supported on Windows or iOS.
+    run_command: []const u8,
+
     /// Send the specified text.
     ///
     /// Uses Zig string literal syntax. This is currently not validated.
@@ -1397,6 +1407,7 @@ pub const Action = union(enum) {
             // Obviously surface actions.
             .csi,
             .esc,
+            .run_command,
             .text,
             .cursor_key,
             .search,

@@ -84,6 +84,25 @@ test "macOS untrusted links have no generic opener fallback" {
     );
 }
 
+/// Run a command with `/bin/sh -c` without waiting for it. Stdout is
+/// ignored and stderr is logged as a warning in the application logs.
+pub fn run(cmd: []const u8) !void {
+    switch (builtin.target.os.tag) {
+        .windows, .ios => return error.Unimplemented,
+        else => {},
+    }
+
+    const exe = try std.process.spawn(global.io(), .{
+        .argv = &.{ "/bin/sh", "-c", cmd },
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .pipe,
+    });
+
+    const thread = try std.Thread.spawn(.{}, openThread, .{ global.io(), exe });
+    thread.detach();
+}
+
 fn openThread(io: std.Io, exe_: std.process.Child) void {
     // Copy the exe so it is non-const. This is necessary because wait()
     // requires a mutable reference and we can't have one as a thread

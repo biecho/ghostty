@@ -5473,6 +5473,8 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             v,
         ),
 
+        .run_command => |cmd| try internal_os.run(cmd),
+
         .write_command_output_file => |v| try self.writeScreenFile(
             .output,
             v,
