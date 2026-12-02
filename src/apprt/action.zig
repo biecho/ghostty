@@ -140,6 +140,10 @@ pub const Action = union(Key) {
     /// Jump to a specific split.
     goto_split: GotoSplit,
 
+    /// Swap the split with the split in the given direction. Focus stays
+    /// on the split that moved.
+    swap_split: GotoSplit,
+
     /// Jump to next/previous window.
     goto_window: GotoWindow,
 
@@ -436,6 +440,7 @@ pub const Action = union(Key) {
         copy_title_to_clipboard,
         move_tab_to_new_window,
         resize_window,
+        swap_split,
 
         test "ghostty.h Action.Key" {
             try lib.checkGhosttyHEnum(Key, "GHOSTTY_ACTION_");

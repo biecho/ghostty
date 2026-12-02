@@ -537,6 +537,35 @@ class BaseTerminalController: NSWindowController,
         )
     }
 
+    /// Swap a surface with the surface in the given direction, keeping focus
+    /// on the surface that was asked to move. Returns false if there is no
+    /// surface in that direction.
+    func swapSplit(
+        _ view: Ghostty.SurfaceView,
+        direction: SplitTree<Ghostty.SurfaceView>.FocusDirection
+    ) -> Bool {
+        guard let root = surfaceTree.root,
+              let node = root.node(view: view),
+              let otherView = surfaceTree.focusTarget(for: direction, from: node),
+              otherView != view,
+              let otherNode = root.node(view: otherView),
+              let path = root.path(to: node),
+              let otherPath = root.path(to: otherNode) else { return false }
+
+        // Neither leaf contains the other, so replacing one leaves the
+        // path to the other valid.
+        guard let swapped = try? root
+            .replacingNode(at: path, with: otherNode)
+            .replacingNode(at: otherPath, with: node) else { return false }
+
+        replaceSurfaceTree(
+            SplitTree(root: swapped, zoomed: surfaceTree.zoomed),
+            moveFocusTo: view,
+            moveFocusFrom: focusedSurface,
+            undoAction: "Swap Split")
+        return true
+    }
+
     func replaceSurfaceTree(
         _ newTree: SplitTree<Ghostty.SurfaceView>,
         moveFocusTo newView: Ghostty.SurfaceView? = nil,

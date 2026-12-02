@@ -650,6 +650,14 @@ pub const Action = union(enum) {
     /// (`previous` and `next`).
     goto_split: SplitFocusDirection,
 
+    /// Swap the current split with the split in the specified direction
+    /// (`right`, `down`, `left` and `up`), or with the adjacent split in the
+    /// order of creation (`previous` and `next`). Focus stays on the current
+    /// split, which is now in the other split's place.
+    ///
+    /// This is currently only supported on macOS.
+    swap_split: SplitFocusDirection,
+
     /// Focus on either the previous window or the next one ('previous', 'next')
     goto_window: GotoWindow,
 
@@ -1453,6 +1461,7 @@ pub const Action = union(enum) {
             .toggle_tab_overview,
             .new_split,
             .goto_split,
+            .swap_split,
             .goto_window,
             .toggle_split_zoom,
             .toggle_readonly,

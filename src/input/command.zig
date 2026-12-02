@@ -527,6 +527,29 @@ fn actionCommands(action: Action.Key) []const Command {
             },
         },
 
+        .swap_split => comptime &.{
+            .{
+                .action = .{ .swap_split = .left },
+                .title = i18n.N_("Swap Split: Left"),
+                .description = i18n.N_("Swap this split with the split to the left, if it exists."),
+            },
+            .{
+                .action = .{ .swap_split = .right },
+                .title = i18n.N_("Swap Split: Right"),
+                .description = i18n.N_("Swap this split with the split to the right, if it exists."),
+            },
+            .{
+                .action = .{ .swap_split = .up },
+                .title = i18n.N_("Swap Split: Up"),
+                .description = i18n.N_("Swap this split with the split above, if it exists."),
+            },
+            .{
+                .action = .{ .swap_split = .down },
+                .title = i18n.N_("Swap Split: Down"),
+                .description = i18n.N_("Swap this split with the split below, if it exists."),
+            },
+        },
+
         .goto_window => comptime &.{
             .{
                 .action = .{ .goto_window = .previous },
