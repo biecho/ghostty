@@ -63,6 +63,17 @@ final class ScriptTab: NSObject {
         }
     }
 
+    /// Exposed as the AppleScript `tab color` property.
+    ///
+    /// The color of the tab as the `set_tab_color` action names it, such
+    /// as "teal", and "none" for a tab without one.
+    @objc(tabColor)
+    var tabColor: String {
+        guard NSApp.isAppleScriptEnabled else { return "" }
+        let color = (controller?.window as? TerminalWindow)?.tabColor ?? TerminalTabColor.none
+        return String(describing: color)
+    }
+
     /// Exposed as the AppleScript `index` property.
     ///
     /// Cocoa scripting expects this to be 1-based for user-facing collections.
