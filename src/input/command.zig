@@ -755,6 +755,7 @@ fn actionCommands(action: Action.Key) []const Command {
         .set_font_size,
         .set_surface_title,
         .set_tab_title,
+        .set_tab_color,
         .set_window_title,
         .search,
         .scroll_to_row,

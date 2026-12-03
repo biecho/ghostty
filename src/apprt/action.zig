@@ -218,6 +218,9 @@ pub const Action = union(Key) {
     /// Set the tab title override for the target's tab.
     set_tab_title: SetTitle,
 
+    /// Set the color of the target's tab.
+    set_tab_color: input.Binding.Action.TabColor,
+
     /// Set the window title override for the target's tab.
     set_window_title: SetTitle,
 
@@ -414,6 +417,7 @@ pub const Action = union(Key) {
         desktop_notification,
         set_title,
         set_tab_title,
+        set_tab_color,
         set_window_title,
         prompt_title,
         pwd,
@@ -562,6 +566,10 @@ pub const GotoWindow = enum(c_int) {
         try lib.checkGhosttyHEnum(GotoWindow, "GHOSTTY_GOTO_WINDOW_");
     }
 };
+
+test "ghostty.h TabColor" {
+    try lib.checkGhosttyHEnum(input.Binding.Action.TabColor, "GHOSTTY_TAB_COLOR_");
+}
 
 /// The amount to resize the split by and the direction to resize it in.
 pub const ResizeSplit = extern struct {

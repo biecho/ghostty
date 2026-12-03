@@ -686,6 +686,16 @@ pub const Action = union(enum) {
     /// If the title is empty, the tab title override is cleared.
     set_tab_title: []const u8,
 
+    /// Set the color of the current focused tab, as its context menu does:
+    /// `none`, `blue`, `purple`, `pink`, `red`, `orange`, `yellow`, `green`,
+    /// `teal` or `graphite`.
+    ///
+    /// A program can perform this action by setting a user variable, if
+    /// `user-var-trigger` names it.
+    ///
+    /// Only implemented on macOS.
+    set_tab_color: TabColor,
+
     /// Set the title for the current focused window.
     ///
     /// If the title is empty, the tab title override is cleared.
@@ -1129,6 +1139,22 @@ pub const Action = union(enum) {
         pub const default: SplitDirection = .auto;
     };
 
+    /// The colors a tab can have. This is also what an apprt is given
+    /// (ghostty_action_tab_color_e), and on macOS the values are those of
+    /// its TerminalTabColor.
+    pub const TabColor = enum(c_int) {
+        none,
+        blue,
+        purple,
+        pink,
+        red,
+        orange,
+        yellow,
+        green,
+        teal,
+        graphite,
+    };
+
     pub const SplitFocusDirection = enum {
         previous,
         next,
@@ -1551,6 +1577,7 @@ pub const Action = union(enum) {
             .prompt_window_title,
             .set_surface_title,
             .set_tab_title,
+            .set_tab_color,
             .set_window_title,
             .clear_screen,
             .select_all,

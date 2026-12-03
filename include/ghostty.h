@@ -631,6 +631,20 @@ typedef enum {
   GHOSTTY_GOTO_WINDOW_NEXT,
 } ghostty_action_goto_window_e;
 
+// input.Binding.Action.TabColor
+typedef enum {
+  GHOSTTY_TAB_COLOR_NONE,
+  GHOSTTY_TAB_COLOR_BLUE,
+  GHOSTTY_TAB_COLOR_PURPLE,
+  GHOSTTY_TAB_COLOR_PINK,
+  GHOSTTY_TAB_COLOR_RED,
+  GHOSTTY_TAB_COLOR_ORANGE,
+  GHOSTTY_TAB_COLOR_YELLOW,
+  GHOSTTY_TAB_COLOR_GREEN,
+  GHOSTTY_TAB_COLOR_TEAL,
+  GHOSTTY_TAB_COLOR_GRAPHITE,
+} ghostty_action_tab_color_e;
+
 // apprt.action.ResizeSplit.Direction
 typedef enum {
   GHOSTTY_RESIZE_SPLIT_UP,
@@ -984,6 +998,7 @@ typedef enum {
   GHOSTTY_ACTION_DESKTOP_NOTIFICATION,
   GHOSTTY_ACTION_SET_TITLE,
   GHOSTTY_ACTION_SET_TAB_TITLE,
+  GHOSTTY_ACTION_SET_TAB_COLOR,
   GHOSTTY_ACTION_SET_WINDOW_TITLE,
   GHOSTTY_ACTION_PROMPT_TITLE,
   GHOSTTY_ACTION_PWD,
@@ -1040,6 +1055,7 @@ typedef union {
   ghostty_action_desktop_notification_s desktop_notification;
   ghostty_action_set_title_s set_title;
   ghostty_action_set_title_s set_tab_title;
+  ghostty_action_tab_color_e set_tab_color;
   ghostty_action_prompt_title_e prompt_title;
   ghostty_action_pwd_s pwd;
   ghostty_action_mouse_shape_e mouse_shape;

@@ -671,6 +671,14 @@ extension Ghostty {
             case GHOSTTY_ACTION_SET_TAB_TITLE:
                 return setTabTitle(app, target: target, v: action.action.set_tab_title)
 
+            case GHOSTTY_ACTION_SET_TAB_COLOR:
+                // The colors of the action are the cases of TerminalTabColor, in its order.
+                guard target.tag == GHOSTTY_TARGET_SURFACE,
+                      let surface = target.target.surface,
+                      let window = self.surfaceView(from: surface)?.window as? TerminalWindow,
+                      let color = TerminalTabColor(rawValue: Int(action.action.set_tab_color.rawValue)) else { return false }
+                window.tabColor = color
+
             case GHOSTTY_ACTION_PROMPT_TITLE:
                 return promptTitle(app, target: target, v: action.action.prompt_title)
 

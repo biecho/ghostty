@@ -1153,9 +1153,11 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
             // A variable named like a goto_split or resize_split action
             // performs it. This is how a program that takes the split keys
             // for itself hands one back, for example nvim on another host
-            // leaving its outermost window. No other action is accepted.
+            // leaving its outermost window. One named like a set_tab_color
+            // action marks the tab, as a shell does for where it runs. No
+            // other action is accepted.
             if (input.Binding.Action.parse(name)) |action| switch (action) {
-                .goto_split, .resize_split => {
+                .goto_split, .resize_split, .set_tab_color => {
                     if (!self.config.userVarTriggers(@tagName(action))) return;
                     self.performForUserVar(action);
                     return;
@@ -5429,6 +5431,12 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
                 .{ .title = title },
             );
         },
+
+        .set_tab_color => |color| return try self.rt_app.performAction(
+            .{ .surface = self },
+            .set_tab_color,
+            color,
+        ),
 
         .set_window_title => |v| {
             const title = try self.alloc.dupeSentinel(u8, v, 0);

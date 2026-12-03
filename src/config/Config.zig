@@ -1118,8 +1118,8 @@ palette: Palette = .{},
 ///     `keybind = IS_NVIM/...` applies while a program has `IS_NVIM` set,
 ///     including across SSH.
 ///
-///   * `goto_split` or `resize_split`. A program may then perform that
-///     action by setting a variable named like it, such as
+///   * `goto_split`, `resize_split` or `set_tab_color`. A program may then
+///     perform that action by setting a variable named like it, such as
 ///     `goto_split:left`.
 ///
 /// The default is empty: user variables do nothing. Anything a terminal
