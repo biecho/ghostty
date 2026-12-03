@@ -564,6 +564,9 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
             c.isBackgroundOpaque = parentController.isBackgroundOpaque
         }
 
+        // The tree keeps the color of the tab it comes from.
+        (c.window as? TerminalWindow)?.tabColor = (parent as? TerminalWindow)?.tabColor ?? TerminalTabColor.none
+
         // If AppKit refuses the tab, the tree has a window of its own.
         if let window = c.window, parent.addTabbedWindowSafely(window, ordered: .above) {
             parent.tabGroup?.selectedWindow = window
