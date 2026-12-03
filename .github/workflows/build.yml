@@ -1,0 +1,193 @@
+# Fork-only: builds this branch for macOS and Linux and publishes both in
+# the release named "builds":
+#
+#   https://github.com/<owner>/ghostty/releases/download/builds/Ghostty.zip
+#   https://github.com/<owner>/ghostty/releases/download/builds/ghostty-linux-x86_64.tar.gz
+#
+# That release was made by hand, once: the token of a workflow may not
+# create a tag on a branch whose workflows differ from the default branch.
+#
+# Upstream's own workflows need its private runners, so they are removed on
+# this branch.
+name: Build
+
+on:
+  push:
+    branches: [kitty-parity]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select the newest released Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain || true
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build
+        run: zig build -Doptimize=ReleaseFast
+
+      # zig build hides xcodebuild's output; run it again for the messages.
+      - name: Show compiler errors
+        if: failure()
+        working-directory: macos
+        run: xcodebuild -target Ghostty -configuration ReleaseLocal 2>&1 | grep -E 'error:|error ' | sort -u | head -50
+
+      # The build is signed ad hoc, which makes every build a new program to
+      # macOS: it asks again for each permission the last one was granted.
+      # Signed with the same certificate each time, however little anyone
+      # trusts that certificate, it stays the same program. The secrets hold
+      # a self-signed code signing certificate as a base64 PKCS#12 file.
+      - name: Sign
+        env:
+          P12: ${{ secrets.MACOS_SIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "no certificate in the secrets: the build stays ad-hoc signed"
+            exit 0
+          fi
+
+          app="$(find macos/build -maxdepth 2 -name Ghostty.app | head -1)"
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          echo "$P12" | base64 -d > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security import "$RUNNER_TEMP/sign.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+          identity="$(security find-identity -p codesigning "$keychain" | awk '/[0-9A-F]{40}/ { print $2; exit }')"
+          codesign --force --deep --options runtime --preserve-metadata=entitlements --sign "$identity" "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -d -r- "$app"
+
+      # An installer compares the commit at the end of the version with
+      # commit.txt (see publish), so a build that does not know its commit
+      # is not packaged.
+      - name: Package
+        run: |
+          app="$(find macos/build -maxdepth 2 -name Ghostty.app | head -1)"
+          version="$("$app/Contents/MacOS/ghostty" +version | head -1)"
+          echo "built: $app, $version"
+          commit="${version##*+}"
+          [ -n "$commit" ] && [ "${GITHUB_SHA#"$commit"}" != "$GITHUB_SHA" ]
+          ditto -c -k --keepParent "$app" Ghostty.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Ghostty.zip
+          retention-days: 7
+
+  # Debian 13, the oldest stable system with the libadwaita this version of
+  # Ghostty needs (1.7): the binary uses the GTK and libadwaita of the system
+  # it runs on. Ubuntu 24.04, and with it Pop!_OS 24.04, has 1.5.
+  linux:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 60
+    steps:
+      # Two things are not taken from Debian. Its blueprint-compiler is older
+      # than the build accepts: it is a Python program, installed here from
+      # its newest tag. And the build compiles its own gtk4-layer-shell into
+      # lib/, where patchelf makes the binary look for it, so that a system
+      # does not have to have it.
+      - name: Install dependencies
+        run: |
+          apt-get -qq update
+          apt-get -qq -y --no-install-recommends install \
+            build-essential ca-certificates curl git xz-utils patchelf gettext libxml2-utils \
+            libadwaita-1-dev libgtk-4-dev libbz2-dev libonig-dev \
+            meson ninja-build python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+            dbus-daemon xvfb xauth xdotool wmctrl openbox libgl1-mesa-dri libegl1
+          source=https://gitlab.gnome.org/GNOME/blueprint-compiler.git
+          tag="$(git ls-remote --tags --refs --sort=-v:refname "$source" 'v*' | head -1 | sed 's|.*refs/tags/||')"
+          git clone -q --depth 1 --branch "$tag" "$source" /tmp/blueprint-compiler
+          meson setup --prefix /usr /tmp/blueprint-compiler/build /tmp/blueprint-compiler >/dev/null
+          meson install -C /tmp/blueprint-compiler/build >/dev/null
+          blueprint-compiler --version
+
+      - uses: actions/checkout@v4
+
+      # The container's user does not own the checkout, and git then refuses
+      # to say which commit it is: the build would not know its version.
+      - name: Let git read the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build
+        run: |
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline \
+            -fno-sys=gtk4-layer-shell -Dpatch-rpath='$ORIGIN/../lib' \
+            --prefix "$PWD/ghostty-linux"
+          ghostty-linux/bin/ghostty +version
+
+      # As on macOS: the version has to name the commit.
+      - name: Package
+        run: |
+          version="$(ghostty-linux/bin/ghostty +version | head -1)"
+          commit="${version##*+}"
+          [ -n "$commit" ] && [ "${GITHUB_SHA#"$commit"}" != "$GITHUB_SHA" ]
+          tar -czf ghostty-linux-x86_64.tar.gz ghostty-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: ghostty-linux-x86_64.tar.gz
+          retention-days: 7
+
+      # A window on a virtual display: launch, swap_split and
+      # move_split_to_new_window are new in the GTK app on this branch.
+      # The job fails without it passing, so nothing untested is published.
+      - name: Smoke test
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" .github/scripts/gtk-smoke-test.sh "$PWD/ghostty-linux/bin/ghostty"
+
+  # Only a commit that builds on both systems is published. Each file is
+  # uploaded twice: under its plain name, which is what an installer
+  # fetches, and with the commit in its name, to go back to. Of the latter
+  # the ten newest stay, which is five builds. commit.txt tells an installer
+  # whether it already has this build.
+  publish:
+    needs: [macos, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha="${GITHUB_SHA::7}"
+          cp Ghostty.zip "Ghostty-$sha.zip"
+          cp ghostty-linux-x86_64.tar.gz "ghostty-linux-x86_64-$sha.tar.gz"
+          echo "$GITHUB_SHA" > commit.txt
+          gh release upload builds --clobber \
+            "Ghostty-$sha.zip" "ghostty-linux-x86_64-$sha.tar.gz" Ghostty.zip ghostty-linux-x86_64.tar.gz commit.txt
+
+          gh release view builds --json assets --jq '
+            [.assets[] | select(.name | test("-[0-9a-f]{7}\\."))]
+            | sort_by(.createdAt) | reverse | .[10:] | .[].name' |
+            xargs -r -n1 gh release delete-asset builds -y
