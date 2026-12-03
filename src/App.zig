@@ -46,6 +46,10 @@ focused: bool = true,
 /// you must always call hasSurface to validate it.
 focused_surface: ?*Surface = null,
 
+/// Set while the `launch` binding action has the apprt open a surface. The
+/// apprt takes it for that surface with takeLaunch.
+pending_launch: ?*Surface.Launch = null,
+
 /// The mailbox that can be used to send this thread messages. Note
 /// this is a blocking queue so if it is full you will get errors (or block).
 mailbox: Mailbox.Queue,
@@ -537,6 +541,15 @@ fn hasSurface(self: *const App, surface: *const Surface) bool {
     }
 
     return false;
+}
+
+/// Called by the apprt when it creates a surface: returns what the `launch`
+/// binding action wants that surface to run, if the action is why the
+/// surface is being created. The caller owns the result.
+pub fn takeLaunch(self: *App) ?Surface.Launch {
+    const pending = self.pending_launch orelse return null;
+    self.pending_launch = null;
+    return pending.*;
 }
 
 /// Search for a surface by a 64 bit unique ID.

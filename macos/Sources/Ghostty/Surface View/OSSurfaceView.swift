@@ -13,10 +13,6 @@ extension Ghostty {
         // changed with escape codes.
         @Published var pwd: String?
 
-        // The working directory last reported by a shell on another host, as
-        // a file://host/path URL. Nil once a local shell reports its own.
-        var remotePwd: String?
-
         // The cell size of this surface. This is set by the core when the
         // surface is first created and any time the cell size changes (i.e.
         // when the font size changes). This is used to allow windows to be

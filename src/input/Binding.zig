@@ -325,15 +325,48 @@ pub const Action = union(enum) {
     /// Send an `ESC` sequence.
     esc: []const u8,
 
-    /// Run a command with `/bin/sh -c`, detached from the terminal: it has
-    /// no terminal of its own and its output is discarded (anything it
-    /// writes to stderr is logged). The command inherits Ghostty's
-    /// environment, not the environment of the shell in the surface.
+    /// Open a new split or tab that runs a command instead of the shell,
+    /// and close it when the command exits.
     ///
-    /// For example, `run_command:open -a Calculator`.
+    /// The parameter is `<where>[,<input>],<command>`:
     ///
-    /// This is not supported on Windows or iOS.
-    run_command: []const u8,
+    ///   * `<where>` is `right`, `down`, `left`, `up` or `auto` for a split
+    ///     in that direction, `tab` for a tab, or `overlay` for a split
+    ///     that covers the tab while the command runs. The splits under an
+    ///     overlay keep their size.
+    ///
+    ///   * `<input>` gives the command a file with part of the screen:
+    ///     `screen` (scrollback and screen), `history` (scrollback only),
+    ///     `selection`, or `output` (the output of the last command that
+    ///     printed anything, which requires shell integration). Append
+    ///     `:vt` or `:html` for a format other than plain text, as in
+    ///     `screen:vt`. If the screen has nothing of that part, nothing is
+    ///     opened.
+    ///
+    ///   * `<command>` is run by a shell, in the working directory a new
+    ///     split or tab would start in.
+    ///
+    /// The command learns where it came from through its environment:
+    ///
+    ///   * `GHOSTTY_LAUNCH_INPUT`: the file for `<input>`, if one was
+    ///     asked for.
+    ///
+    ///   * `GHOSTTY_LAUNCH_RESULT`: an empty file. What the command writes
+    ///     to it is pasted, when the command exits, into the terminal the
+    ///     action was performed on.
+    ///
+    ///   * `GHOSTTY_LAUNCH_TTY`: the tty of that terminal.
+    ///
+    ///   * `GHOSTTY_LAUNCH_REMOTE_PWD`: the working directory a shell on
+    ///     another host last reported to that terminal (OSC 7), as the URL
+    ///     it sent. Unset if the last report came from this host. The
+    ///     value comes from that host: do not trust it.
+    ///
+    /// Both files are deleted when the command exits.
+    ///
+    /// For example, `launch:overlay,screen,less "$GHOSTTY_LAUNCH_INPUT"`
+    /// pages through the scrollback.
+    launch: Launch,
 
     /// Send the specified text.
     ///
@@ -1221,6 +1254,84 @@ pub const Action = union(enum) {
         }
     };
 
+    pub const Launch = struct {
+        where: Where,
+        input: ?Input = null,
+        command: []const u8,
+
+        pub const Where = enum {
+            right,
+            down,
+            left,
+            up,
+            auto,
+            tab,
+            overlay,
+        };
+
+        pub const Input = struct {
+            loc: Loc,
+            emit: WriteScreen.Format = .plain,
+
+            /// The portion of the screen to write.
+            pub const Loc = enum {
+                screen, // Full screen
+                history, // History (scrollback)
+                selection, // Selected text
+                output, // Output of the last command that printed anything
+            };
+
+            fn parse(param: []const u8) !Input {
+                const idx = std.mem.indexOfScalar(u8, param, ':') orelse return .{
+                    .loc = try Binding.Action.parseEnum(Loc, param),
+                };
+
+                return .{
+                    .loc = try Binding.Action.parseEnum(Loc, param[0..idx]),
+                    .emit = try Binding.Action.parseEnum(
+                        WriteScreen.Format,
+                        param[idx + 1 ..],
+                    ),
+                };
+            }
+        };
+
+        pub fn parse(param: []const u8) !Launch {
+            const where_end = std.mem.indexOfScalar(u8, param, ',') orelse
+                return Error.InvalidFormat;
+            const where = try Binding.Action.parseEnum(Where, param[0..where_end]);
+            const rest = param[where_end + 1 ..];
+
+            // The command may contain commas, and it may be named like an
+            // input: what follows the first comma is only an input if it
+            // parses as one and a command follows it.
+            if (std.mem.indexOfScalar(u8, rest, ',')) |input_end| input: {
+                const in = Input.parse(rest[0..input_end]) catch break :input;
+                const command = rest[input_end + 1 ..];
+                if (command.len == 0) return Error.InvalidFormat;
+                return .{ .where = where, .input = in, .command = command };
+            }
+
+            if (rest.len == 0) return Error.InvalidFormat;
+            return .{ .where = where, .command = rest };
+        }
+
+        pub fn clone(
+            self: Launch,
+            alloc: Allocator,
+        ) Allocator.Error!Launch {
+            var copy = self;
+            copy.command = try alloc.dupe(u8, self.command);
+            return copy;
+        }
+
+        pub fn format(self: Launch, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            try writer.print("{t},", .{self.where});
+            if (self.input) |in| try writer.print("{t}:{t},", .{ in.loc, in.emit });
+            try writer.writeAll(self.command);
+        }
+    };
+
     // Extern because it is used in the embedded runtime ABI.
     pub const InspectorMode = enum {
         toggle,
@@ -1411,7 +1522,7 @@ pub const Action = union(enum) {
             // Obviously surface actions.
             .csi,
             .esc,
-            .run_command,
+            .launch,
             .text,
             .cursor_key,
             .search,
@@ -4657,6 +4768,52 @@ test "parse: write screen file format as string" {
         try binding.action.format(&buf.writer);
         try testing.expectEqualStrings("write_screen_file:copy,html", buf.written());
     }
+}
+
+test "parse: launch" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    {
+        const binding = try parseSingle("a=launch:overlay,screen:vt,less -R \"$GHOSTTY_LAUNCH_INPUT\"");
+        const launch = binding.action.launch;
+        try testing.expectEqual(Action.Launch.Where.overlay, launch.where);
+        try testing.expectEqual(Action.Launch.Input.Loc.screen, launch.input.?.loc);
+        try testing.expectEqual(Action.WriteScreen.Format.vt, launch.input.?.emit);
+        try testing.expectEqualStrings("less -R \"$GHOSTTY_LAUNCH_INPUT\"", launch.command);
+
+        // It prints as it parses.
+        var buf: std.Io.Writer.Allocating = .init(alloc);
+        defer buf.deinit();
+        try binding.action.format(&buf.writer);
+        try testing.expectEqualStrings(
+            "launch:overlay,screen:vt,less -R \"$GHOSTTY_LAUNCH_INPUT\"",
+            buf.written(),
+        );
+    }
+    {
+        // A command keeps its commas, and one named like an input is a
+        // command unless another follows it.
+        const commas = try parseSingle("a=launch:tab,echo a,b");
+        try testing.expect(commas.action.launch.input == null);
+        try testing.expectEqualStrings("echo a,b", commas.action.launch.command);
+
+        const screen = try parseSingle("a=launch:right,screen");
+        try testing.expect(screen.action.launch.input == null);
+        try testing.expectEqualStrings("screen", screen.action.launch.command);
+
+        const output = try parseSingle("a=launch:down,output,cat");
+        try testing.expectEqual(Action.Launch.Input.Loc.output, output.action.launch.input.?.loc);
+        try testing.expectEqual(Action.WriteScreen.Format.plain, output.action.launch.input.?.emit);
+    }
+    inline for (.{
+        "a=launch",
+        "a=launch:",
+        "a=launch:overlay",
+        "a=launch:overlay,",
+        "a=launch:sideways,ls",
+        "a=launch:overlay,screen,",
+    }) |invalid| try testing.expectError(Error.InvalidFormat, parseSingle(invalid));
 }
 
 test "parse: write screen file invalid" {
