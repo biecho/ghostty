@@ -1109,6 +1109,26 @@ palette: Palette = .{},
 /// This is currently only supported on macOS.
 @"key-table-indicator": bool = true,
 
+/// What a program running in a terminal may trigger by setting a user
+/// variable (`OSC 1337 ; SetUserVar=NAME=VALUE`). Each value names one of:
+///
+///   * A key table. While a program has a variable of that name set, the
+///     table is active on its surface. This lets a program choose the
+///     keybindings that apply while it runs: with `user-var-trigger = IS_NVIM`,
+///     `keybind = IS_NVIM/...` applies while a program has `IS_NVIM` set,
+///     including across SSH.
+///
+///   * `goto_split` or `resize_split`. A program may then perform that
+///     action by setting a variable named like it, such as
+///     `goto_split:left`.
+///
+/// The default is empty: user variables do nothing. Anything a terminal
+/// displays can set one, including the contents of a file and a remote
+/// host, so only name what is harmless when it is triggered that way.
+///
+/// This configuration can be repeated to name multiple triggers.
+@"user-var-trigger": RepeatableString = .{},
+
 /// The foreground and background color for search matches. This only applies
 /// to non-focused search matches, also known as candidate matches.
 ///
