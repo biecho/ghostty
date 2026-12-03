@@ -237,6 +237,34 @@ pub fn SplitTree(comptime V: type) type {
             self.zoomed = handle;
         }
 
+        /// Swap the views of two leaves, returning a new tree. A zoomed
+        /// view stays zoomed. Both nodes MUST be leaves (asserted).
+        pub fn swap(
+            self: *const Self,
+            gpa: Allocator,
+            a: Node.Handle,
+            b: Node.Handle,
+        ) Allocator.Error!Self {
+            assert(self.nodes[a.idx()] == .leaf);
+            assert(self.nodes[b.idx()] == .leaf);
+
+            var result = try self.clone(gpa);
+
+            // See resizeInPlace about the constCast: the clone is ours.
+            const nodes: []Node = @constCast(result.nodes);
+            std.mem.swap(Node, &nodes[a.idx()], &nodes[b.idx()]);
+
+            if (result.zoomed) |zoomed| {
+                if (zoomed == a) {
+                    result.zoomed = b;
+                } else if (zoomed == b) {
+                    result.zoomed = a;
+                }
+            }
+
+            return result;
+        }
+
         pub const Goto = union(enum) {
             /// Previous view, null if we're the first view.
             previous,
@@ -2406,6 +2434,46 @@ test "SplitTree: zoom" {
             \\
         );
     }
+}
+
+test "SplitTree: swap" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var v1: TestTree.View = .{ .label = "A" };
+    var t1: TestTree = try .init(alloc, &v1);
+    defer t1.deinit();
+    var v2: TestTree.View = .{ .label = "B" };
+    var t2: TestTree = try .init(alloc, &v2);
+    defer t2.deinit();
+    var v3: TestTree.View = .{ .label = "C" };
+    var t3: TestTree = try .init(alloc, &v3);
+    defer t3.deinit();
+
+    // A | (B / C), with B zoomed
+    var right = try t2.split(alloc, .root, .down, 0.5, &t3);
+    defer right.deinit();
+    var split = try t1.split(alloc, .root, .right, 0.5, &right);
+    defer split.deinit();
+
+    var handles: [3]TestTree.Node.Handle = undefined;
+    var it = split.iterator();
+    while (it.next()) |entry| handles[entry.view.label[0] - 'A'] = entry.handle;
+    split.zoom(handles[1]);
+
+    var swapped = try split.swap(alloc, handles[0], handles[1]);
+    defer swapped.deinit();
+
+    const str = try alloc.print("{f}", .{std.fmt.alt(swapped, .formatText)});
+    defer alloc.free(str);
+    try testing.expectEqualStrings(str,
+        \\split (layout: horizontal, ratio: 0.50)
+        \\  (zoomed) leaf: B
+        \\  split (layout: vertical, ratio: 0.50)
+        \\    leaf: A
+        \\    leaf: C
+        \\
+    );
 }
 
 test "SplitTree: split resets zoom" {

@@ -647,7 +647,7 @@ pub const Action = union(enum) {
     move_tab_to_new_window,
 
     /// Move the focused split to a window of its own. Does nothing when the
-    /// tab has a single split. Only implemented on macOS.
+    /// tab has a single split.
     move_split_to_new_window,
 
     /// Toggle the tab overview.
@@ -714,8 +714,6 @@ pub const Action = union(enum) {
     /// (`right`, `down`, `left` and `up`), or with the adjacent split in the
     /// order of creation (`previous` and `next`). Focus stays on the current
     /// split, which is now in the other split's place.
-    ///
-    /// This is currently only supported on macOS.
     swap_split: SplitFocusDirection,
 
     /// Focus on either the previous window or the next one ('previous', 'next')

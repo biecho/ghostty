@@ -281,6 +281,45 @@ pub const SplitTree = extern struct {
         self.setTree(&new_tree);
     }
 
+    /// Swap the given surface with the one in the given direction, keeping
+    /// focus on the given surface. Returns false if there is no other
+    /// surface in that direction.
+    pub fn swap(self: *Self, surface: *Surface, to: Surface.Tree.Goto) bool {
+        const alloc = Application.default().allocator();
+        const old_tree = self.getTree() orelse return false;
+        const from = old_tree.locate(surface) orelse return false;
+        const target = (old_tree.goto(alloc, from, to) catch return false) orelse return false;
+        if (target == from) return false;
+
+        var new_tree = old_tree.swap(alloc, from, target) catch return false;
+        defer new_tree.deinit();
+
+        // The rebuild gives focus to the last focused surface.
+        self.private().last_focused.set(surface);
+        self.setTree(&new_tree);
+        return true;
+    }
+
+    /// Take the given surface out of the tree it is in and make it the
+    /// only surface of this tree. Returns false if it is in no tree.
+    pub fn adopt(self: *Self, surface: *Surface) Allocator.Error!bool {
+        const source = ext.getAncestor(SplitTree, surface.as(gtk.Widget)) orelse return false;
+        const source_tree = source.getTree() orelse return false;
+        const handle = source_tree.locate(surface) orelse return false;
+
+        var single = try Surface.Tree.init(Application.default().allocator(), surface);
+        defer single.deinit();
+
+        // This also moves focus in the source tree to another surface,
+        // as closing the surface would.
+        try source.removeHandle(handle);
+
+        self.private().last_focused.set(surface);
+        self.setTree(&single);
+        surface.bindIsSplit(self);
+        return true;
+    }
+
     pub fn resize(
         self: *Self,
         direction: Surface.Tree.Split.Direction,
