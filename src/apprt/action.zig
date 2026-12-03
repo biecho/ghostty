@@ -140,6 +140,13 @@ pub const Action = union(Key) {
     /// Jump to a specific split.
     goto_split: GotoSplit,
 
+    /// Swap the split with the split in the given direction. Focus stays
+    /// on the split that moved.
+    swap_split: GotoSplit,
+
+    /// Move the split to a window of its own.
+    move_split_to_new_window,
+
     /// Jump to next/previous window.
     goto_window: GotoWindow,
 
@@ -364,13 +371,6 @@ pub const Action = union(Key) {
     /// split or the window is fullscreen.
     resize_window: ResizeWindow,
 
-    /// Swap the split with the split in the given direction. Focus stays
-    /// on the split that moved.
-    swap_split: GotoSplit,
-
-    /// Move the split to a window of its own.
-    move_split_to_new_window,
-
     /// Sync with: ghostty_action_tag_e
     pub const Key = enum(c_int) {
         quit,
@@ -390,6 +390,8 @@ pub const Action = union(Key) {
         move_tab,
         goto_tab,
         goto_split,
+        swap_split,
+        move_split_to_new_window,
         goto_window,
         resize_split,
         equalize_splits,
@@ -443,8 +445,6 @@ pub const Action = union(Key) {
         copy_title_to_clipboard,
         move_tab_to_new_window,
         resize_window,
-        swap_split,
-        move_split_to_new_window,
 
         test "ghostty.h Action.Key" {
             try lib.checkGhosttyHEnum(Key, "GHOSTTY_ACTION_");
