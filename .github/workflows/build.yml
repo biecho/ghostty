@@ -93,14 +93,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The build needs blueprint-compiler 0.16 and Ubuntu 24.04 has 0.12.
-      # It is a Python program, installed here from its source.
+      # Ubuntu 24.04 lacks two things. blueprint-compiler is 0.12 there and
+      # the build needs 0.16: it is a Python program, installed here from its
+      # source. gtk4-layer-shell is not packaged at all: the build compiles
+      # its own copy into lib/, where patchelf makes the binary look for it.
       - name: Install dependencies
         run: |
           sudo apt-get -qq update
           sudo apt-get -qq -y --no-install-recommends install \
-            libadwaita-1-dev libgtk-4-dev libgtk4-layer-shell-dev libbz2-dev libonig-dev \
-            libxml2-utils gettext meson ninja-build python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+            libadwaita-1-dev libgtk-4-dev libbz2-dev libonig-dev libxml2-utils gettext patchelf \
+            meson ninja-build python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
           git clone -q --depth 1 --branch v0.16.0 https://gitlab.gnome.org/GNOME/blueprint-compiler.git "$RUNNER_TEMP/blueprint-compiler"
           meson setup "$RUNNER_TEMP/blueprint-compiler/build" "$RUNNER_TEMP/blueprint-compiler" >/dev/null
           sudo meson install -C "$RUNNER_TEMP/blueprint-compiler/build" >/dev/null
@@ -112,7 +114,9 @@ jobs:
 
       - name: Build
         run: |
-          zig build -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$PWD/ghostty-linux"
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline \
+            -fno-sys=gtk4-layer-shell -Dpatch-rpath='$ORIGIN/../lib' \
+            --prefix "$PWD/ghostty-linux"
           ghostty-linux/bin/ghostty +version
 
       - name: Package
