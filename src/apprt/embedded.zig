@@ -612,6 +612,12 @@ pub const Surface = struct {
             config.@"wait-after-command" = true;
         }
 
+        // If the `launch` binding action is why we are being created, we
+        // run its command.
+        var launch = app.core_app.takeLaunch();
+        errdefer if (launch) |*v| v.deinit();
+        if (launch) |*v| try v.apply(&config);
+
         // Initialize our surface right away. We're given a view that is
         // ready to use.
         try self.core_surface.init(
@@ -622,6 +628,8 @@ pub const Surface = struct {
             self,
         );
         errdefer self.core_surface.deinit();
+        self.core_surface.launched = launch;
+        launch = null;
 
         // If our options requested a specific font-size, set that.
         if (opts.font_size != 0) {
@@ -1887,6 +1895,13 @@ pub const CAPI = struct {
             log.err("error updating config err={}", .{err});
             return;
         };
+    }
+
+    /// Returns true while the `launch` binding action has the apprt open
+    /// a split that is to start zoomed.
+    export fn ghostty_surface_launch_zoomed(surface: *Surface) bool {
+        const pending = surface.app.core_app.pending_launch orelse return false;
+        return pending.zoomed;
     }
 
     /// Returns true if the surface needs to confirm quitting.

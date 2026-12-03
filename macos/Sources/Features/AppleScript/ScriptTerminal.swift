@@ -72,13 +72,6 @@ final class ScriptTerminal: NSObject {
         return surfaceView?.pwd ?? ""
     }
 
-    /// Exposed as the AppleScript `remote working directory` property.
-    @objc(remoteWorkingDirectory)
-    var remoteWorkingDirectory: String {
-        guard NSApp.isAppleScriptEnabled else { return "" }
-        return surfaceView?.remotePwd ?? ""
-    }
-
     /// Exposed as the AppleScript `pid` property.
     @objc(pid)
     var pid: Int {
@@ -145,8 +138,7 @@ final class ScriptTerminal: NSObject {
         guard let newView = controller.newSplit(
             at: surfaceView,
             direction: direction,
-            baseConfig: baseConfig,
-            zoomed: command.evaluatedArguments?["zoomed"] as? Bool ?? false
+            baseConfig: baseConfig
         ) else {
             command.scriptErrorNumber = errAEEventFailed
             command.scriptErrorString = "Failed to create split."

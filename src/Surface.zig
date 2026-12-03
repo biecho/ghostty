@@ -156,6 +156,13 @@ config_conditional_state: configpkg.ConditionalState,
 /// This is used to determine if we need to confirm, hold open, etc.
 child_exited: bool = false,
 
+/// The working directory a shell on another host last reported (OSC 7), as
+/// the URL it sent. Null once a shell on this host has reported its own.
+remote_pwd: ?[:0]const u8 = null,
+
+/// Set by the apprt if the `launch` binding action opened this surface.
+launched: ?Launch = null,
+
 /// We maintain our focus state and assume we're focused by default.
 /// If we're not initially focused then apprts can call focusCallback
 /// to let us know.
@@ -878,6 +885,9 @@ pub fn deinit(self: *Surface) void {
     self.keyboard.sequence_queued.deinit(self.alloc);
     self.keyboard.table_stack.deinit(self.alloc);
 
+    if (self.remote_pwd) |v| self.alloc.free(v);
+    if (self.launched) |*v| v.deinit();
+
     // Clean up our font grid
     self.app.font_grid_set.deref(self.font_grid_key);
 
@@ -1178,6 +1188,12 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
         .pwd_change => |w| {
             defer w.deinit();
 
+            // A shell on this host has the terminal again.
+            if (self.remote_pwd) |v| {
+                self.alloc.free(v);
+                self.remote_pwd = null;
+            }
+
             var stack_buf: [256]u8 = undefined;
             var stack: std.heap.BufferFirstAllocator = .init(&stack_buf, self.alloc);
             const alloc = stack.allocator();
@@ -1194,14 +1210,9 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
         .remote_pwd_change => |w| {
             defer w.deinit();
 
-            const str = try self.alloc.dupeSentinel(u8, w.slice(), 0);
-            defer self.alloc.free(str);
-
-            _ = try self.rt_app.performAction(
-                .{ .surface = self },
-                .remote_pwd,
-                .{ .pwd = str },
-            );
+            const url = try self.alloc.dupeSentinel(u8, w.slice(), 0);
+            if (self.remote_pwd) |v| self.alloc.free(v);
+            self.remote_pwd = url;
         },
 
         .close => self.close(),
@@ -1365,6 +1376,10 @@ fn selectionScrollTick(self: *Surface) !void {
 fn childExited(self: *Surface, info: apprt.surface.Message.ChildExited) void {
     // Mark our flag that we exited immediately
     self.child_exited = true;
+
+    // A launched command may have left text for the terminal it came from.
+    self.pasteLaunchResult() catch |err|
+        log.warn("error pasting the result of a launched command err={}", .{err});
 
     // If our runtime was below some threshold then we assume that this
     // was an abnormal exit and we show an error message.
@@ -5526,7 +5541,7 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             v,
         ),
 
-        .run_command => |cmd| try internal_os.run(cmd),
+        .launch => |v| return try self.launch(v),
 
         .write_command_output_file => |v| try self.writeScreenFile(
             .output,
@@ -5935,13 +5950,180 @@ fn closingAction(action: input.Binding.Action) bool {
     };
 }
 
-/// The portion of the screen to write for writeScreenFile.
-const WriteScreenLoc = enum {
-    screen, // Full screen
-    history, // History (scrollback)
-    selection, // Selected text
-    output, // Output of the last command that printed anything
+/// What the `launch` binding action hands to the surface it opens. The app
+/// holds it while the apprt creates that surface (`App.pending_launch`), and
+/// the surface then keeps it until it is destroyed (`launched`).
+pub const Launch = struct {
+    /// ID of the surface the action was performed on.
+    origin: u64,
+
+    /// Holds the input file, if one was asked for, and the result file.
+    tmp_dir: internal_os.TempDir,
+
+    /// Owns the strings below.
+    arena: ArenaAllocator,
+    command: [:0]const u8,
+    env: []const [2][:0]const u8,
+
+    /// Whether the split is to cover its tab.
+    zoomed: bool,
+
+    const result_filename = "result";
+
+    /// Returns null if the screen has nothing of the input that the command
+    /// was to be given.
+    fn init(origin: *Surface, req: input.Binding.Action.Launch) !?Launch {
+        var arena: ArenaAllocator = .init(origin.alloc);
+        errdefer arena.deinit();
+        const alloc = arena.allocator();
+
+        var tmp_dir = try internal_os.TempDir.init();
+        errdefer tmp_dir.deinit();
+
+        var env: std.ArrayList([2][:0]const u8) = .empty;
+        var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+
+        if (req.input) |in| {
+            const path = try origin.dumpScreen(
+                tmp_dir.dir,
+                in.loc,
+                in.emit,
+                &path_buf,
+            ) orelse {
+                tmp_dir.deinit();
+                arena.deinit();
+                return null;
+            };
+            try env.append(alloc, .{
+                "GHOSTTY_LAUNCH_INPUT",
+                try alloc.dupeSentinel(u8, path, 0),
+            });
+        }
+
+        // The result file exists from the start, so that it is ours and
+        // private whatever the command's umask is.
+        {
+            var file = try tmp_dir.dir.createFile(
+                global.io(),
+                result_filename,
+                switch (builtin.target.os.tag) {
+                    .windows => .{},
+                    else => .{ .permissions = .fromMode(0o600) },
+                },
+            );
+            file.close(global.io());
+
+            const path = path_buf[0..try tmp_dir.dir.realPathFile(
+                global.io(),
+                result_filename,
+                &path_buf,
+            )];
+            try env.append(alloc, .{
+                "GHOSTTY_LAUNCH_RESULT",
+                try alloc.dupeSentinel(u8, path, 0),
+            });
+        }
+
+        if (origin.getProcessInfo(.tty_name)) |tty| try env.append(alloc, .{
+            "GHOSTTY_LAUNCH_TTY",
+            try alloc.dupeSentinel(u8, tty, 0),
+        });
+        if (origin.remote_pwd) |url| try env.append(alloc, .{
+            "GHOSTTY_LAUNCH_REMOTE_PWD",
+            try alloc.dupeSentinel(u8, url, 0),
+        });
+
+        return .{
+            .origin = origin.id,
+            .tmp_dir = tmp_dir,
+            .command = try alloc.dupeSentinel(u8, req.command, 0),
+            .env = try env.toOwnedSlice(alloc),
+            .zoomed = req.where == .overlay,
+
+            // Assignments happen sequentially so we have to do this last
+            // so that the memory is captured from allocs above.
+            .arena = arena,
+        };
+    }
+
+    pub fn deinit(self: *Launch) void {
+        self.tmp_dir.deinit();
+        self.arena.deinit();
+    }
+
+    /// Makes the config of the surface that is about to be created run the
+    /// command. The apprt calls this on the config it got from
+    /// `apprt.surface.newConfig`.
+    pub fn apply(self: *const Launch, config: *configpkg.Config) Allocator.Error!void {
+        const alloc = config.arenaAlloc();
+
+        config.command = .{ .shell = try alloc.dupeSentinel(u8, self.command, 0) };
+        config.@"wait-after-command" = false;
+
+        for (self.env) |entry| try config.env.map.put(
+            alloc,
+            try alloc.dupeSentinel(u8, entry[0], 0),
+            try alloc.dupeSentinel(u8, entry[1], 0),
+        );
+    }
 };
+
+/// The `launch` binding action. Returns false if nothing was opened.
+fn launch(self: *Surface, req: input.Binding.Action.Launch) !bool {
+    var pending = try Launch.init(self, req) orelse return false;
+    self.app.pending_launch = &pending;
+
+    // The surface that the apprt creates takes it. If none did, it is
+    // still ours.
+    defer if (self.app.pending_launch != null) {
+        self.app.pending_launch = null;
+        pending.deinit();
+    };
+
+    if (req.where == .tab) return try self.rt_app.performAction(
+        .{ .surface = self },
+        .new_tab,
+        {},
+    );
+
+    return try self.rt_app.performAction(
+        .{ .surface = self },
+        .new_split,
+        switch (req.where) {
+            .right => .right,
+            .left => .left,
+            .down, .overlay => .down,
+            .up => .up,
+            .auto => if (self.size.screen.width > self.size.screen.height)
+                .right
+            else
+                .down,
+            .tab => unreachable,
+        },
+    );
+}
+
+/// Pastes what a launched command wrote to its result file into the
+/// terminal the launch came from, if that terminal still exists.
+fn pasteLaunchResult(self: *Surface) !void {
+    const launched = &(self.launched orelse return);
+    const origin = self.app.findSurfaceByID(launched.origin) orelse return;
+
+    // ponytail: read whole, up to 1 MiB. A result is a few paths.
+    const text = try launched.tmp_dir.dir.readFileAlloc(
+        global.io(),
+        Launch.result_filename,
+        self.alloc,
+        .limited(1 << 20),
+    );
+    defer self.alloc.free(text);
+    if (text.len == 0) return;
+
+    try origin.textCallback(text);
+}
+
+/// The portion of the screen to write for writeScreenFile.
+const WriteScreenLoc = input.Binding.Action.Launch.Input.Loc;
 
 fn writeScreenFile(
     self: *Surface,
@@ -5953,13 +6135,56 @@ fn writeScreenFile(
     var retain_tmp_dir = false;
     defer if (retain_tmp_dir) tmp_dir.close(.retain) else tmp_dir.deinit();
 
+    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    const path = try self.dumpScreen(
+        tmp_dir.dir,
+        loc,
+        write_screen.emit,
+        &path_buf,
+    ) orelse return;
+
+    switch (write_screen.action) {
+        .copy => {
+            const pathZ = try self.alloc.dupeSentinel(u8, path, 0);
+            defer self.alloc.free(pathZ);
+            try self.rt_surface.setClipboard(.standard, &.{.{
+                .mime = "text/plain",
+                .data = pathZ,
+            }}, false);
+        },
+        .open => try self.openUrl(.{
+            .kind = switch (write_screen.emit) {
+                .plain, .vt => .text,
+                .html => .html,
+            },
+            .url = path,
+        }),
+        .paste => self.queueIo(try termio.Message.writeReq(
+            self.alloc,
+            path,
+        ), .unlocked),
+    }
+
+    // The action accepted the path, so retain the file for its consumer.
+    retain_tmp_dir = true;
+}
+
+/// Writes a portion of the screen to a file in `dir` and returns the path
+/// of the file, or null if the screen has nothing of that portion.
+fn dumpScreen(
+    self: *Surface,
+    dir: std.Io.Dir,
+    loc: WriteScreenLoc,
+    emit: input.Binding.Action.WriteScreen.Format,
+    path_buf: *[std.Io.Dir.max_path_bytes]u8,
+) !?[]const u8 {
     var filename_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
     const filename = try std.mem.print(
         &filename_buf,
         "{s}.{s}",
         .{
             @tagName(loc),
-            switch (write_screen.emit) {
+            switch (emit) {
                 .plain, .vt => "txt",
                 .html => "html",
             },
@@ -5967,7 +6192,7 @@ fn writeScreenFile(
     );
 
     // Open our scrollback file
-    var file = try tmp_dir.dir.createFile(
+    var file = try dir.createFile(
         global.io(),
         filename,
         switch (builtin.target.os.tag) {
@@ -6045,12 +6270,12 @@ fn writeScreenFile(
 
         const sel = sel_ orelse {
             // If we have no selection we have no data so we do nothing.
-            return;
+            return null;
         };
 
         const ScreenFormatter = terminal.formatter.ScreenFormatter;
         var formatter: ScreenFormatter = .init(self.io.terminal.screens.active, .{
-            .emit = switch (write_screen.emit) {
+            .emit = switch (emit) {
                 .plain => .plain,
                 .vt => .vt,
                 .html => .html,
@@ -6070,37 +6295,11 @@ fn writeScreenFile(
     try buf_writer.flush();
 
     // Get the final path
-    var path_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
-    const path = path_buf[0..try tmp_dir.dir.realPathFile(
+    return path_buf[0..try dir.realPathFile(
         global.io(),
         filename,
-        &path_buf,
+        path_buf,
     )];
-
-    switch (write_screen.action) {
-        .copy => {
-            const pathZ = try self.alloc.dupeSentinel(u8, path, 0);
-            defer self.alloc.free(pathZ);
-            try self.rt_surface.setClipboard(.standard, &.{.{
-                .mime = "text/plain",
-                .data = pathZ,
-            }}, false);
-        },
-        .open => try self.openUrl(.{
-            .kind = switch (write_screen.emit) {
-                .plain, .vt => .text,
-                .html => .html,
-            },
-            .url = path,
-        }),
-        .paste => self.queueIo(try termio.Message.writeReq(
-            self.alloc,
-            path,
-        ), .unlocked),
-    }
-
-    // The action accepted the path, so retain the file for its consumer.
-    retain_tmp_dir = true;
 }
 
 /// The payload for completing a clipboard request with

@@ -720,7 +720,8 @@ class BaseTerminalController: NSWindowController,
         default: return
         }
 
-        newSplit(at: oldView, direction: splitDirection, baseConfig: config)
+        let zoomed = notification.userInfo?["zoomed"] as? Bool ?? false
+        newSplit(at: oldView, direction: splitDirection, baseConfig: config, zoomed: zoomed)
     }
 
     @objc private func ghosttyDidEqualizeSplits(_ notification: Notification) {
