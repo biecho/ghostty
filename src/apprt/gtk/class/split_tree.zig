@@ -217,6 +217,10 @@ pub const SplitTree = extern struct {
     ) Allocator.Error!void {
         const alloc = Application.default().allocator();
 
+        // A launch binding action can ask for its split to start zoomed.
+        // This has to be read before the new surface takes the launch.
+        const zoomed = if (Application.default().core().pending_launch) |v| v.zoomed else false;
+
         // Create our new surface.
         const surface: *Surface = .new(.{
             .command = overrides.command,
@@ -271,6 +275,7 @@ pub const SplitTree = extern struct {
             "new split at={} direction={} old_tree={f} new_tree={f}",
             .{ handle, direction, old_tree, &new_tree },
         );
+        if (zoomed) new_tree.zoom(new_tree.locate(surface));
 
         // Replace our tree
         self.setTree(&new_tree);
