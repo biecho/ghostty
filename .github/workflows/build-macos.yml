@@ -1,11 +1,19 @@
-# Fork-only: builds an unsigned Ghostty.app from this branch. Upstream's own
-# workflows need its private runners, so they are removed on this branch.
+# Fork-only: builds Ghostty.app from this branch and publishes it as a
+# release, the newest one marked latest:
+#
+#   https://github.com/<owner>/ghostty/releases/latest/download/Ghostty.zip
+#
+# Upstream's own workflows need its private runners, so they are removed on
+# this branch.
 name: Build macOS app
 
 on:
   push:
     branches: [kitty-parity]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -34,13 +42,47 @@ jobs:
         working-directory: macos
         run: xcodebuild -target Ghostty -configuration ReleaseLocal 2>&1 | grep -E 'error:|error ' | sort -u | head -50
 
+      # The build is signed ad hoc, which makes every build a new program to
+      # macOS: it asks again for each permission the last one was granted.
+      # Signed with the same certificate each time, however little anyone
+      # trusts that certificate, it stays the same program. The secrets hold
+      # a self-signed code signing certificate as a base64 PKCS#12 file.
+      - name: Sign
+        env:
+          P12: ${{ secrets.MACOS_SIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "no certificate in the secrets: the build stays ad-hoc signed"
+            exit 0
+          fi
+
+          app="$(find macos/build -maxdepth 2 -name Ghostty.app | head -1)"
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          echo "$P12" | base64 -d > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          security import "$RUNNER_TEMP/sign.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+          identity="$(security find-identity -p codesigning "$keychain" | awk '/[0-9A-F]{40}/ { print $2; exit }')"
+          codesign --force --deep --options runtime --preserve-metadata=entitlements --sign "$identity" "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -d -r- "$app"
+
       - name: Package
         run: |
           app="$(find macos/build -maxdepth 2 -name Ghostty.app | head -1)"
           echo "built: $app"
           ditto -c -k --keepParent "$app" Ghostty.zip
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Ghostty
-          path: Ghostty.zip
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_SHA::7}"
+          gh release view "$tag" >/dev/null 2>&1 ||
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "Built from $GITHUB_SHA."
+          gh release upload "$tag" Ghostty.zip --clobber
