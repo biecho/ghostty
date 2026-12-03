@@ -525,6 +525,49 @@ fn parseDestination(alloc: Allocator, stdout: []const u8) ?[]const u8 {
     return alloc.print("{s}@{s}:{s}", .{ user, host, port }) catch null;
 }
 
+/// The ssh arguments up to and including the destination: everything but
+/// a remote command. Returns all of them if no destination is found.
+fn loginArgs(args: []const []const u8) []const []const u8 {
+    // The ssh options that take an argument, from ssh(1).
+    const valued = "BbcDEeFIiJLlmOoPpQRSWw";
+
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const arg = args[i];
+        if (std.mem.eql(u8, arg, "--")) return args[0..@min(i + 2, args.len)];
+        if (arg.len < 2 or arg[0] != '-') return args[0 .. i + 1];
+
+        // Flags can be bundled (`-vp 22`), and a value can be attached
+        // (`-p22`): only a valued flag at the very end takes the next arg.
+        for (arg[1..], 1..) |flag, at| {
+            if (std.mem.indexOfScalar(u8, valued, flag) == null) continue;
+            if (at == arg.len - 1) i += 1;
+            break;
+        }
+    }
+
+    return args;
+}
+
+test "loginArgs: drops a remote command, keeps options and destination" {
+    const testing = std.testing;
+    const eq = struct {
+        fn f(expected: []const []const u8, args: []const []const u8) !void {
+            const actual = loginArgs(args);
+            try testing.expectEqual(expected.len, actual.len);
+            for (expected, actual) |e, a| try testing.expectEqualStrings(e, a);
+        }
+    }.f;
+
+    try eq(&.{"host"}, &.{"host"});
+    try eq(&.{"host"}, &.{ "host", "ls", "-l" });
+    try eq(&.{ "-p", "22", "-t", "host" }, &.{ "-p", "22", "-t", "host", "sh -c x" });
+    try eq(&.{ "-p22", "host" }, &.{ "-p22", "host", "uptime" });
+    try eq(&.{ "-vp", "22", "host" }, &.{ "-vp", "22", "host", "uptime" });
+    try eq(&.{ "-o", "A=b", "--", "host" }, &.{ "-o", "A=b", "--", "host", "cmd" });
+    try eq(&.{ "-p", "22" }, &.{ "-p", "22" });
+}
+
 /// Install Ghostty's terminfo on the remote host over a short-lived SSH
 /// ControlMaster connection. The master tears down with the client
 /// (`ControlPersist=no`) so no socket lingers.
@@ -572,7 +615,9 @@ fn installRemoteTerminfo(
             "-o", "ControlPersist=no",
             "-o", control_path_opt,
         },
-        opts._ssh_args.items,
+        // Without the user's own remote command, which would otherwise run
+        // in place of the install script and be fed the terminfo source.
+        loginArgs(opts._ssh_args.items),
         &.{remote_script},
     });
     verbosePrint(opts, stderr, "exec: {f}", .{Joined{ .items = argv }});
