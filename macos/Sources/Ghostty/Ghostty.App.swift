@@ -629,12 +629,14 @@ extension Ghostty {
             case GHOSTTY_ACTION_GOTO_SPLIT:
                 return gotoSplit(app, target: target, direction: action.action.goto_split)
 
-            case GHOSTTY_ACTION_MOVE_SPLIT_TO_NEW_WINDOW:
+            case GHOSTTY_ACTION_MOVE_SPLIT_TO_NEW_WINDOW, GHOSTTY_ACTION_MOVE_SPLIT_TO_NEW_TAB:
                 guard target.tag == GHOSTTY_TARGET_SURFACE,
                       let surface = target.target.surface,
                       let surfaceView = self.surfaceView(from: surface),
                       let controller = surfaceView.window?.windowController as? BaseTerminalController else { return false }
-                return controller.moveSplitToNewWindow(surfaceView)
+                return controller.moveSplitToNewWindow(
+                    surfaceView,
+                    asTab: action.tag == GHOSTTY_ACTION_MOVE_SPLIT_TO_NEW_TAB)
 
             case GHOSTTY_ACTION_SWAP_SPLIT:
                 return swapSplit(app, target: target, direction: action.action.swap_split)

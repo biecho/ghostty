@@ -551,6 +551,48 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
         return controller
     }
 
+    /// Create a new tab of the given window with an existing split tree, as
+    /// `newWindow(_:tree:)` does for a window. The window must be one that
+    /// can have tabs.
+    static func newTab(
+        _ ghostty: Ghostty.App,
+        from parent: NSWindow,
+        tree: SplitTree<Ghostty.SurfaceView>
+    ) -> TerminalController {
+        let c = TerminalController.init(ghostty, withSurfaceTree: tree)
+        if let parentController = parent.windowController as? TerminalController {
+            c.isBackgroundOpaque = parentController.isBackgroundOpaque
+        }
+
+        // If AppKit refuses the tab, the tree has a window of its own.
+        if let window = c.window, parent.addTabbedWindowSafely(window, ordered: .above) {
+            parent.tabGroup?.selectedWindow = window
+        }
+        c.showWindowSafely(self)
+
+        // Undo closes the tab without asking: whoever moved the tree here
+        // puts it back with an undo of their own.
+        if let undoManager = c.undoManager {
+            undoManager.registerUndo(
+                withTarget: c,
+                expiresAfter: c.undoExpiration
+            ) { target in
+                undoManager.disableUndoRegistration {
+                    target.closeTabImmediately(registerRedo: false)
+                }
+
+                undoManager.registerUndo(
+                    withTarget: ghostty,
+                    expiresAfter: target.undoExpiration
+                ) { ghostty in
+                    _ = TerminalController.newTab(ghostty, from: parent, tree: tree)
+                }
+            }
+        }
+
+        return c
+    }
+
     // MARK: - Methods
 
     @objc private func ghosttyConfigDidChange(_ notification: Notification) {

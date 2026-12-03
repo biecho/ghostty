@@ -710,7 +710,8 @@ pub const Application = extern struct {
 
             .goto_split => return Action.gotoSplit(target, value),
             .swap_split => return Action.swapSplit(target, value),
-            .move_split_to_new_window => return Action.moveSplitToNewWindow(target),
+            .move_split_to_new_window => return Action.moveSplit(target, .window),
+            .move_split_to_new_tab => return Action.moveSplit(target, .tab),
 
             .goto_window => return Action.gotoWindow(value),
 
@@ -2344,10 +2345,10 @@ const Action = struct {
         }
     }
 
-    pub fn moveSplitToNewWindow(target: apprt.Target) bool {
+    pub fn moveSplit(target: apprt.Target, to: Window.MoveSplitTo) bool {
         switch (target) {
             .app => return false,
-            .surface => |core| return Window.moveSplitToNewWindow(core.rt_surface.surface),
+            .surface => |core| return Window.moveSplit(core.rt_surface.surface, to),
         }
     }
 

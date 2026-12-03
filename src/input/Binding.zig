@@ -650,6 +650,10 @@ pub const Action = union(enum) {
     /// tab has a single split.
     move_split_to_new_window,
 
+    /// Move the focused split to a tab of its own in the same window. Does
+    /// nothing when the tab has a single split.
+    move_split_to_new_tab,
+
     /// Toggle the tab overview.
     ///
     /// This is only supported on Linux and when the system's libadwaita
@@ -1597,6 +1601,7 @@ pub const Action = union(enum) {
             .move_tab,
             .move_tab_to_new_window,
             .move_split_to_new_window,
+            .move_split_to_new_tab,
             .toggle_tab_overview,
             .new_split,
             .goto_split,

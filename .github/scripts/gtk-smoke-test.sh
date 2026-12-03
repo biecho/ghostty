@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fork-only. Drives the GTK app on a virtual display and fails unless what
-# this branch adds to it works: launch, swap_split and
-# move_split_to_new_window.
+# this branch adds to it works: launch, swap_split, move_split_to_new_window
+# and move_split_to_new_tab.
 #
 #   dbus-run-session -- xvfb-run -a gtk-smoke-test.sh <ghostty binary>
 #
@@ -50,11 +50,30 @@ main() {
 
     echo "move_split_to_new_window: a second window, with the same terminal"
     [ "$(windows)" = 1 ] || fail "expected one window, found $(windows)"
+    shells=$(started)
     xdotool key F7
     sleep 2
     [ "$(windows)" = 2 ] || fail "expected two windows, found $(windows)"
     moved=$(focused)
     [ "$moved" = "$b" ] || fail "the new window holds $moved, not the moved terminal $b"
+
+    echo "move_split_to_new_tab: a tab of its own in the same window, with the same terminal"
+    xdotool key F3 # b | d in the new window, focus on d
+    sleep 1
+    d=$(focused)
+    [ "$d" != "$b" ] || fail "expected a new terminal next to $b"
+    xdotool key F8
+    sleep 2
+    [ "$(windows)" = 2 ] || fail "expected two windows still, found $(windows)"
+    [ "$(focused)" = "$d" ] || fail "the moved terminal $d lost the focus"
+    xdotool key F6 # to the right: nothing. Next to b that wraps around to b.
+    sleep 1
+    [ "$(focused)" = "$d" ] || fail "$d is still a split next to $b"
+
+    # The window and the tab each began with a terminal of their own, which
+    # the moved one replaced before it could start a shell.
+    [ "$(started)" = "$((shells + 1))" ] ||
+        fail "the two moves started $(($(started) - shells)) shells, not the one of the split for the tab"
 
     echo ok
 }
@@ -76,8 +95,15 @@ printf ': > $work/%s.pasted' "\$1" > "\$GHOSTTY_LAUNCH_RESULT"
 sleep 0.5
 EOF
 
+    # The shell of a terminal, which leaves a line each time it starts.
+    cat > "$work/shell.sh" <<EOF
+#!/bin/sh
+echo >> $work/started
+exec /bin/bash --norc --noprofile
+EOF
+
     cat > "$XDG_CONFIG_HOME/ghostty/config" <<EOF
-command = /bin/bash --norc --noprofile
+command = /bin/sh $work/shell.sh
 confirm-close-surface = false
 window-save-state = never
 keybind = f1=launch:overlay,screen,/bin/sh $work/probe.sh overlay
@@ -86,6 +112,7 @@ keybind = f3=new_split:right
 keybind = f4=swap_split:left
 keybind = f6=goto_split:right
 keybind = f7=move_split_to_new_window
+keybind = f8=move_split_to_new_tab
 EOF
 
     openbox &
@@ -127,6 +154,11 @@ wait_for() {
 
 windows() {
     wmctrl -l | wc -l
+}
+
+# The number of shells that terminals have started.
+started() {
+    wc -l < "$work/started"
 }
 
 fail() {

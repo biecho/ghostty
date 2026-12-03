@@ -850,15 +850,25 @@ class BaseTerminalController: NSWindowController,
             position: notification.userInfo?[Notification.Name.ghosttySurfaceDragEndedNoTargetPointKey] as? NSPoint)
     }
 
-    /// Moves a split out of this window into a window of its own. With no
-    /// position the new window cascades.
+    /// Moves a split out of this window into a window of its own, or with
+    /// `asTab` into a tab of its own in this window. With no position the
+    /// new window cascades.
     @discardableResult
-    func moveSplitToNewWindow(_ target: Ghostty.SurfaceView, position: NSPoint? = nil) -> Bool {
+    func moveSplitToNewWindow(
+        _ target: Ghostty.SurfaceView,
+        position: NSPoint? = nil,
+        asTab: Bool = false
+    ) -> Bool {
         guard let targetNode = surfaceTree.root?.node(view: target) else { return false }
 
         // If our tree isn't split, then we never create a new window, because
         // it is already a single split.
         guard surfaceTree.isSplit else { return false }
+
+        // New tabs do not work in non-native fullscreen, see TerminalController.newTab.
+        if asTab, let style = fullscreenStyle, style.isFullscreen, !style.supportsTabs {
+            return false
+        }
 
         // If we are removing our focused surface then we move it. We need to
         // keep track of our old one so undo sends focus back to the right place.
@@ -881,12 +891,19 @@ class BaseTerminalController: NSWindowController,
         }
 
         replaceSurfaceTree(removedTree, moveFocusFrom: oldFocusedSurface)
-        _ = TerminalController.newWindow(
-            ghostty,
-            tree: newTree,
-            position: position,
-            confirmUndo: false,
-            inheritBackgroundOpacity: isBackgroundOpaque)
+
+        // A window that cannot have tabs, such as the quick terminal or one
+        // with a hidden titlebar, gives the split a window after all.
+        if asTab, self is TerminalController, let window, window.tabbingMode != .disallowed {
+            _ = TerminalController.newTab(ghostty, from: window, tree: newTree)
+        } else {
+            _ = TerminalController.newWindow(
+                ghostty,
+                tree: newTree,
+                position: position,
+                confirmUndo: false,
+                inheritBackgroundOpacity: isBackgroundOpaque)
+        }
         return true
     }
 

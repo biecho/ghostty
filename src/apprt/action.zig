@@ -147,6 +147,9 @@ pub const Action = union(Key) {
     /// Move the split to a window of its own.
     move_split_to_new_window,
 
+    /// Move the split to a tab of its own.
+    move_split_to_new_tab,
+
     /// Jump to next/previous window.
     goto_window: GotoWindow,
 
@@ -392,6 +395,7 @@ pub const Action = union(Key) {
         goto_split,
         swap_split,
         move_split_to_new_window,
+        move_split_to_new_tab,
         goto_window,
         resize_split,
         equalize_splits,

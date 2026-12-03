@@ -154,8 +154,8 @@ jobs:
           path: ghostty-linux-x86_64.tar.gz
           retention-days: 7
 
-      # A window on a virtual display: launch, swap_split and
-      # move_split_to_new_window are new in the GTK app on this branch.
+      # A window on a virtual display: launch, swap_split and the two
+      # move_split actions are new in the GTK app on this branch.
       # The job fails without it passing, so nothing untested is published.
       - name: Smoke test
         run: dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" .github/scripts/gtk-smoke-test.sh "$PWD/ghostty-linux/bin/ghostty"
