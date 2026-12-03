@@ -351,6 +351,7 @@ const DerivedConfig = struct {
     notify_on_command_finish_action: configpkg.Config.NotifyOnCommandFinishAction,
     notify_on_command_finish_after: Duration,
     key_remaps: input.KeyRemapSet,
+    user_var_triggers: []const [:0]const u8,
 
     const Link = struct {
         regex: oni.Regex,
@@ -432,6 +433,7 @@ const DerivedConfig = struct {
             .notify_on_command_finish_action = config.@"notify-on-command-finish-action",
             .notify_on_command_finish_after = config.@"notify-on-command-finish-after",
             .key_remaps = try config.@"key-remap".clone(alloc),
+            .user_var_triggers = (try config.@"user-var-trigger".clone(alloc)).list.items,
 
             // Assignments happen sequentially so we have to do this last
             // so that the memory is captured from allocs above.
@@ -442,6 +444,15 @@ const DerivedConfig = struct {
     pub fn deinit(self: *DerivedConfig) void {
         for (self.links) |*link| link.regex.deinit();
         self.arena.deinit();
+    }
+
+    /// Whether `user-var-trigger` names this key table or action.
+    fn userVarTriggers(self: *const DerivedConfig, name: []const u8) bool {
+        for (self.user_var_triggers) |trigger| {
+            if (std.mem.eql(u8, trigger, name)) return true;
+        }
+
+        return false;
     }
 
     fn scaledPadding(self: *const DerivedConfig, x_dpi: f32, y_dpi: f32) rendererpkg.Padding {
@@ -1120,10 +1131,11 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
             },
         },
 
-        // A user variable drives the key table of the same name, if the
-        // configuration defines one. This is how a program takes keys for
-        // itself while it runs: `keybind = IS_NVIM/...` applies while the
-        // program has IS_NVIM set, including across SSH.
+        // A user variable drives the key table of the same name. This is
+        // how a program takes keys for itself while it runs: `keybind =
+        // IS_NVIM/...` applies while the program has IS_NVIM set, including
+        // across SSH. Anything the terminal displays can set a variable, so
+        // only what `user-var-trigger` names has an effect.
         .user_var_set => |w| {
             defer w.deinit();
             const name = w.slice();
@@ -1131,21 +1143,23 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
             // A variable named like a goto_split or resize_split action
             // performs it. This is how a program that takes the split keys
             // for itself hands one back, for example nvim on another host
-            // leaving its outermost window. No other action is accepted:
-            // anything the terminal displays can send this.
+            // leaving its outermost window. No other action is accepted.
             if (input.Binding.Action.parse(name)) |action| switch (action) {
                 .goto_split, .resize_split => {
+                    if (!self.config.userVarTriggers(@tagName(action))) return;
                     _ = try self.performBindingAction(action);
                     return;
                 },
                 else => {},
             } else |_| {}
 
+            if (!self.config.userVarTriggers(name)) return;
             _ = try self.performBindingAction(.{ .activate_key_table = name });
         },
 
         .user_var_unset => |w| {
             defer w.deinit();
+            if (!self.config.userVarTriggers(w.slice())) return;
             const set = self.config.keybind.tables.getPtr(w.slice()) orelse return;
             const items = self.keyboard.table_stack.items;
             for (items, 0..) |item, i| {
