@@ -805,9 +805,10 @@ pub const Application = extern struct {
             .search_total => Action.searchTotal(target, value),
             .search_selected => Action.searchSelected(target, value),
 
+            .swap_split => return Action.swapSplit(target, value),
+            .move_split_to_new_window => return Action.moveSplitToNewWindow(target),
+
             // Unimplemented
-            .swap_split,
-            .move_split_to_new_window,
             .secure_input,
             .close_all_windows,
             .float_window,
@@ -2313,6 +2314,41 @@ const Action = struct {
                     .right => .{ .spatial = .right },
                 });
             },
+        }
+    }
+
+    pub fn swapSplit(
+        target: apprt.Target,
+        to: apprt.action.GotoSplit,
+    ) bool {
+        switch (target) {
+            .app => return false,
+            .surface => |core| {
+                const surface = core.rt_surface.surface;
+                const tree = ext.getAncestor(
+                    SplitTree,
+                    surface.as(gtk.Widget),
+                ) orelse {
+                    log.warn("surface is not in a split tree, ignoring swap_split", .{});
+                    return false;
+                };
+
+                return tree.swap(surface, switch (to) {
+                    .previous => .previous_wrapped,
+                    .next => .next_wrapped,
+                    .up => .{ .spatial = .up },
+                    .down => .{ .spatial = .down },
+                    .left => .{ .spatial = .left },
+                    .right => .{ .spatial = .right },
+                });
+            },
+        }
+    }
+
+    pub fn moveSplitToNewWindow(target: apprt.Target) bool {
+        switch (target) {
+            .app => return false,
+            .surface => |core| return Window.moveSplitToNewWindow(core.rt_surface.surface),
         }
     }
 

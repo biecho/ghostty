@@ -635,6 +635,32 @@ pub const Window = extern struct {
         return true;
     }
 
+    /// Move a split out of its tab into a window of its own. Returns false
+    /// if the surface is alone in its tab.
+    pub fn moveSplitToNewWindow(surface: *Surface) bool {
+        const source = ext.getAncestor(
+            SplitTree,
+            surface.as(gtk.Widget),
+        ) orelse return false;
+        if (!source.getIsSplit()) return false;
+
+        // The tab of the new window starts with a surface of its own. The
+        // moved surface replaces that one before it is ever shown.
+        const window = Window.new(Application.default(), .none);
+        surfaceInit(surface, window);
+        const page = window.newTabPage(null, .window, .none);
+        const tab = gobject.ext.cast(Tab, page.getChild()) orelse return false;
+        const adopted = tab.getSplitTree().adopt(surface) catch false;
+        if (!adopted) {
+            log.warn("unable to move the split to a new window", .{});
+            window.as(gtk.Window).destroy();
+            return false;
+        }
+
+        window.as(gtk.Window).present();
+        return true;
+    }
+
     pub fn toggleTabOverview(self: *Self) void {
         const priv = self.private();
         const tab_overview = priv.tab_overview;
