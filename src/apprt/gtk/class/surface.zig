@@ -759,6 +759,11 @@ pub const Surface = extern struct {
             pub const none: @This() = .{};
         } = .none,
 
+        /// What a `launch` binding action asked this surface to run. It is
+        /// taken from the app in setParent and belongs to the core surface
+        /// once that is initialized.
+        launch: ?CoreSurface.Launch = null,
+
         pub var offset: c_int = 0;
     };
 
@@ -807,6 +812,9 @@ pub const Surface = extern struct {
 
         // Store the context so initSurface can use it
         priv.context = context;
+
+        // If a launch binding action is creating us, this is its surface.
+        priv.launch = Application.default().core().takeLaunch();
 
         // Setup our font size
         const font_size_ptr = glib.ext.create(font.face.DesiredSize);
@@ -1978,6 +1986,10 @@ pub const Surface = extern struct {
             alloc.destroy(v);
 
             priv.core_surface = null;
+        }
+        if (priv.launch) |*v| {
+            v.deinit();
+            priv.launch = null;
         }
         if (priv.mouse_hover_url) |v| {
             glib.free(@ptrCast(@constCast(v)));
@@ -3582,6 +3594,7 @@ pub const Surface = extern struct {
             priv.overrides.command,
             priv.overrides.shell_integration,
         );
+        if (priv.launch) |*v| try v.apply(&config);
         if (priv.overrides.working_directory) |wd| {
             const config_alloc = config.arenaAlloc();
             var wd_val: configpkg.WorkingDirectory = .{ .path = try config_alloc.dupe(u8, wd) };
@@ -3619,6 +3632,8 @@ pub const Surface = extern struct {
             return error.SurfaceError;
         };
         errdefer surface.deinit();
+        surface.launched = priv.launch;
+        priv.launch = null;
 
         // Store it!
         priv.core_surface = surface;
