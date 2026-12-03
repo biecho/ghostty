@@ -1147,14 +1147,14 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
             if (input.Binding.Action.parse(name)) |action| switch (action) {
                 .goto_split, .resize_split => {
                     if (!self.config.userVarTriggers(@tagName(action))) return;
-                    _ = try self.performBindingAction(action);
+                    self.performForUserVar(action);
                     return;
                 },
                 else => {},
             } else |_| {}
 
             if (!self.config.userVarTriggers(name)) return;
-            _ = try self.performBindingAction(.{ .activate_key_table = name });
+            self.performForUserVar(.{ .activate_key_table = name });
         },
 
         .user_var_unset => |w| {
@@ -1167,7 +1167,7 @@ pub fn handleMessage(self: *Surface, msg: Message) !void {
 
                 // Below another table we cannot remove it alone, since the
                 // apprt only knows the stack by push and pop.
-                _ = try self.performBindingAction(if (i == items.len - 1)
+                self.performForUserVar(if (i == items.len - 1)
                     .deactivate_key_table
                 else
                     .deactivate_all_key_tables);
@@ -1440,6 +1440,17 @@ fn childExited(self: *Surface, info: apprt.surface.Message.ChildExited) void {
     // If we aren't waiting after the command, then we exit immediately
     // with no confirmation.
     self.close();
+}
+
+/// Performs the binding action that a user variable stands for. It returns
+/// nothing on purpose. A binding action can reload the config, which sends
+/// messages to surfaces: `handleMessage` returning the errors of
+/// `performBindingAction` would make the inferred error sets of the two
+/// depend on each other, through the apprt.
+fn performForUserVar(self: *Surface, action: input.Binding.Action) void {
+    _ = self.performBindingAction(action) catch |err| {
+        log.warn("error performing action for user variable err={}", .{err});
+    };
 }
 
 /// Called when the child process exited abnormally.
