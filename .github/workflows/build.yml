@@ -1,11 +1,12 @@
-# Fork-only: builds Ghostty.app from this branch and publishes it as a
-# release, the newest one marked latest:
+# Fork-only: builds this branch for macOS and Linux and publishes both as
+# one release, the newest one marked latest:
 #
 #   https://github.com/<owner>/ghostty/releases/latest/download/Ghostty.zip
+#   https://github.com/<owner>/ghostty/releases/latest/download/ghostty-linux-x86_64.tar.gz
 #
 # Upstream's own workflows need its private runners, so they are removed on
 # this branch.
-name: Build macOS app
+name: Build
 
 on:
   push:
@@ -13,10 +14,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  macos:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -78,11 +79,68 @@ jobs:
           echo "built: $app"
           ditto -c -k --keepParent "$app" Ghostty.zip
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Ghostty.zip
+          retention-days: 7
+
+  # Ubuntu 24.04, which Pop!_OS 24.04 is built on: the binary uses the GTK
+  # and libadwaita of the system it runs on.
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # The build needs blueprint-compiler 0.16 and Ubuntu 24.04 has 0.12.
+      # It is a Python program, installed here from its source.
+      - name: Install dependencies
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq -y --no-install-recommends install \
+            libadwaita-1-dev libgtk-4-dev libgtk4-layer-shell-dev libbz2-dev libonig-dev \
+            libxml2-utils gettext meson ninja-build python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+          git clone -q --depth 1 --branch v0.16.0 https://gitlab.gnome.org/GNOME/blueprint-compiler.git "$RUNNER_TEMP/blueprint-compiler"
+          meson setup "$RUNNER_TEMP/blueprint-compiler/build" "$RUNNER_TEMP/blueprint-compiler" >/dev/null
+          sudo meson install -C "$RUNNER_TEMP/blueprint-compiler/build" >/dev/null
+          blueprint-compiler --version
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Build
+        run: |
+          zig build -Doptimize=ReleaseFast -Dcpu=baseline --prefix "$PWD/ghostty-linux"
+          ghostty-linux/bin/ghostty +version
+
+      - name: Package
+        run: tar -czf ghostty-linux-x86_64.tar.gz ghostty-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: ghostty-linux-x86_64.tar.gz
+          retention-days: 7
+
+  # Only a commit that builds on both systems becomes a release.
+  release:
+    needs: [macos, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           tag="build-${GITHUB_SHA::7}"
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "Built from $GITHUB_SHA."
-          gh release upload "$tag" Ghostty.zip --clobber
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "Built from $GITHUB_SHA." --latest
+          gh release upload "$tag" Ghostty.zip ghostty-linux-x86_64.tar.gz --clobber
